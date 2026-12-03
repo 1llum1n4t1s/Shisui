@@ -138,7 +138,9 @@ public static class WindowsGamingNetworkProfilePolicy
             : new[] { InterruptModerationKeyword })
             .Concat(IsVerifiedMediaTekRz616(driverProvider, pnpDeviceId)
                 ? new[] { MediaTekAmsduTxKeyword }
-                : Array.Empty<string>()).ToArray();
+                : Array.Empty<string>())
+            // デバイスの電源オフ許可はメーカー不問で、WMI の PnP ID 照合を通った場合だけ変更する。
+            .Concat(new[] { DeviceIdleEnabledKeyword }).ToArray();
     }
 
     public static bool IsKeywordAllowed(

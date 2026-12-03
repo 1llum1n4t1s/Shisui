@@ -326,6 +326,91 @@ public sealed class WindowsGamingNetworkProfileCommandBuilderTests
         Assert.IsFalse((await RunScript(MockCommands(2, 2) + WdfMock("valid", 1) + wmi)).Success);
     }
 
+    private static string BuffaloWifiMock() =>
+        MockCommands(2, 2)
+            .Replace("InterfaceType=6", "InterfaceType=71", StringComparison.Ordinal)
+            .Replace("DriverProvider='Realtek'", "DriverProvider='BUFFALO INC.'", StringComparison.Ordinal)
+            .Replace("rt68cx21x64.sys", "rtwlanu6.sys", StringComparison.Ordinal)
+            .Replace("PCI\\VEN_10EC&DEV_8168\\TEST", "USB\\VID_0411&PID_03A6\\TEST", StringComparison.Ordinal);
+
+    [TestMethod]
+    public async Task WifiDeviceIdleWrite_PassesPolicyForMedia71AndWritesViaWmi()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Windows PowerShell が必要です。");
+        }
+
+        const string valid = "[pscustomobject]@{InstanceName='USB\\VID_0411&PID_03A6\\TEST_0';Active=$true;Enable=$true}";
+        var write = DecodeScript(WindowsGamingNetworkProfileCommandBuilder.BuildSetPropertyArguments(
+            "Ethernet", AdapterGuid, "Realtek Controller", 71, "BUFFALO INC.", "USB\\VID_0411&PID_03A6\\TEST",
+            WindowsGamingNetworkProfilePolicy.DeviceIdleEnabledKeyword, "1", "0", "rtwlanu6.sys"));
+
+        var result = await RunScript(BuffaloWifiMock() + DeviceCimMock(valid) + write);
+
+        Assert.IsTrue(result.Success, result.StandardError);
+        StringAssert.Contains(result.StandardOutput, "UPDATED=PowerManagement.DeviceIdleEnabled;VALUE=0");
+    }
+
+    [TestMethod]
+    public async Task WifiDeviceIdleWrite_RefusesWhenWdfAppearsAndDoesNotCallSetCimInstance()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Windows PowerShell が必要です。");
+        }
+
+        const string valid = "[pscustomobject]@{InstanceName='USB\\VID_0411&PID_03A6\\TEST_0';Active=$true;Enable=$true}";
+        const string markSet = "function Set-CimInstance {[CmdletBinding()]param($InputObject,$Property) 'SET-CALLED'};";
+        var write = DecodeScript(WindowsGamingNetworkProfileCommandBuilder.BuildSetPropertyArguments(
+            "Ethernet", AdapterGuid, "Realtek Controller", 71, "BUFFALO INC.", "USB\\VID_0411&PID_03A6\\TEST",
+            WindowsGamingNetworkProfilePolicy.DeviceIdleEnabledKeyword, "1", "0", "rtwlanu6.sys"));
+
+        var result = await RunScript(BuffaloWifiMock() + DeviceCimMock(valid) + markSet + WdfMock("valid", 1) + write);
+
+        Assert.IsFalse(result.Success);
+        StringAssert.Contains(result.StandardError, "WDF power settings appeared");
+        Assert.DoesNotContain("SET-CALLED", result.StandardOutput);
+    }
+
+    [TestMethod]
+    public async Task WifiDeviceIdleQuery_UsesWmiAndSkipsUnverifiedWdf()
+    {
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Windows PowerShell が必要です。");
+        }
+
+        const string pnp = "USB\\VID_0411&PID_03A6\\TEST";
+        const string valid = "[pscustomobject]@{InstanceName='USB\\VID_0411&PID_03A6\\TEST_0';Active=$true;Enable=$true}";
+        const string rejectWmi = "function Get-CimInstance {[CmdletBinding()]param($Namespace,$ClassName) throw 'WMI must not be queried'};";
+        var wifi = MockCommands(2, 2)
+            .Replace("InterfaceType=6", "InterfaceType=71", StringComparison.Ordinal)
+            .Replace("DriverProvider='Realtek'", "DriverProvider='BUFFALO INC.'", StringComparison.Ordinal)
+            .Replace("rt68cx21x64.sys", "rtwlanu6.sys", StringComparison.Ordinal)
+            .Replace("PCI\\VEN_10EC&DEV_8168\\TEST", pnp, StringComparison.Ordinal);
+        var query = DecodeScript(WindowsGamingNetworkProfileCommandBuilder.BuildQueryArguments("Ethernet"));
+
+        var viaWmi = await RunScript(wifi + DeviceCimMock(valid) + query);
+        Assert.IsTrue(viaWmi.Success, viaWmi.StandardError);
+        Assert.IsTrue(WindowsGamingNetworkProfileParser.TryParse(viaWmi.StandardOutput, out var state, out var error), error);
+        Assert.IsTrue(state!.Properties.Any(p => p.RegistryKeyword == WindowsGamingNetworkProfilePolicy.DeviceIdleEnabledKeyword));
+        Assert.IsTrue(string.IsNullOrEmpty(state.DeviceIdleError));
+
+        var withWdf = await RunScript(wifi + WdfMock("valid", 1) + rejectWmi + query);
+        Assert.IsTrue(withWdf.Success, withWdf.StandardError);
+        Assert.IsTrue(WindowsGamingNetworkProfileParser.TryParse(withWdf.StandardOutput, out var skipped, out error), error);
+        Assert.IsFalse(skipped!.Properties.Any(p => p.RegistryKeyword is WindowsGamingNetworkProfilePolicy.DeviceIdleEnabledKeyword or WindowsGamingNetworkProfilePolicy.WdfDeviceIdleEnabledKeyword));
+        Assert.IsTrue(string.IsNullOrEmpty(skipped.DeviceIdleError));
+
+        _ = WindowsGamingNetworkProfileCommandBuilder.BuildSetPropertyArguments(
+            "Wi-Fi", AdapterGuid, "BUFFALO", 71, "BUFFALO INC.", pnp,
+            WindowsGamingNetworkProfilePolicy.DeviceIdleEnabledKeyword, "1", "0", "rtwlanu6.sys");
+        Assert.ThrowsExactly<ArgumentOutOfRangeException>(() => WindowsGamingNetworkProfileCommandBuilder.BuildSetPropertyArguments(
+            "Wi-Fi", AdapterGuid, "BUFFALO", 71, "BUFFALO INC.", pnp,
+            WindowsGamingNetworkProfilePolicy.WdfDeviceIdleEnabledKeyword, "1", "0", "rtwlanu6.sys"));
+    }
+
     private static string DeviceCimMock(string body) =>
         "function Get-CimInstance {[CmdletBinding()]param($Namespace,$ClassName) " + body + "};" +
         "function Set-CimInstance {[CmdletBinding()]param($InputObject,$Property) " +

@@ -66,6 +66,24 @@ public sealed class WindowsGamingNetworkProfileParserTests
     }
 
     [TestMethod]
+    public void TryParse_UnknownWifiDeviceIdle_IsAccepted()
+    {
+        var success = WindowsGamingNetworkProfileParser.TryParse(
+            State(
+                interfaceType: 71,
+                description: "BUFFALO WI-U3-2400XE2",
+                driverProvider: "BUFFALO INC.",
+                pnpDeviceId: "USB\\VID_0411&PID_03A6\\0123456789",
+                properties: [("PowerManagement.DeviceIdleEnabled", "1")]),
+            out var state,
+            out var error);
+
+        Assert.IsTrue(success, error);
+        Assert.IsNotNull(state);
+        Assert.HasCount(1, state.Properties);
+    }
+
+    [TestMethod]
     public void TryParse_MissingProperty_IsAcceptedAsUnsupported()
     {
         var success = WindowsGamingNetworkProfileParser.TryParse(
@@ -138,7 +156,7 @@ public sealed class WindowsGamingNetworkProfileParserTests
     [DataRow(6, "Intel", "PCI\\VEN_8086&DEV_1234", "PowerManagement.SelectiveSuspend")]
     [DataRow(71, "Realtek", "PCI\\VEN_10EC&DEV_8168", "PowerManagement.SelectiveSuspend")]
     [DataRow(6, "Intel", "PCI\\VEN_8086&DEV_1234", "PowerManagement.DeviceIdleEnabled")]
-    [DataRow(71, "Realtek", "PCI\\VEN_10EC&DEV_8168", "PowerManagement.DeviceIdleEnabled")]
+    [DataRow(71, "Realtek", "PCI\\VEN_10EC&DEV_8168", "PowerManagement.WdfDeviceIdleEnabled")]
     [DataRow(6, "Intel", "PCI\\VEN_8086&DEV_1234", "PowerManagement.WdfDeviceIdleEnabled")]
     public void TryParse_CrossMediaOrProviderProperty_IsRejected(
         int interfaceType,

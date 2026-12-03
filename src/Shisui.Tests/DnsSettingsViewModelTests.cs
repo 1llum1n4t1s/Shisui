@@ -70,6 +70,25 @@ public sealed class DnsSettingsViewModelTests
     }
 
     [TestMethod]
+    [DataRow(IGamingNetworkProfileService.UnsupportedCommandLine, "変更していません", "保存値も確認済み")]
+    [DataRow("ゲーム向け NIC 設定: 適用完了", "保存値も確認済み", "変更していません")]
+    public async Task QuickOptimization_GamingNicResult_StatusTextMatchesOutcome(string commandLine, string expected, string unexpected)
+    {
+        using var gate = new NetworkMutationGate();
+        var dnsViewModel = CreateViewModel(
+            new FakeDnsConfigurationService(),
+            gate,
+            gamingNetworkProfileService: new FakeGamingNetworkProfileService(
+                new(true, commandLine, 0, "ok", string.Empty)));
+        var optimizationViewModel = new AutoOptimizationViewModel(dnsViewModel, gate);
+
+        await optimizationViewModel.RunQuickOptimizationCommand.ExecuteAsync(null);
+
+        StringAssert.Contains(dnsViewModel.StatusText, expected);
+        Assert.DoesNotContain(unexpected, dnsViewModel.StatusText);
+    }
+
+    [TestMethod]
     public async Task QuickOptimization_ResetsTcpBeforeEnablingBbr2()
     {
         var tcpTuningService = new RecordingTcpTuningService();
@@ -366,7 +385,8 @@ public sealed class DnsSettingsViewModelTests
         INetworkMaintenanceService? maintenanceService = null,
         INetworkAdapterService? adapterService = null,
         IDohConfigurationService? dohService = null,
-        IUplinkLimitService? uplinkLimitService = null) =>
+        IUplinkLimitService? uplinkLimitService = null,
+        IGamingNetworkProfileService? gamingNetworkProfileService = null) =>
         new(
             adapterService ?? new FakeNetworkAdapterService(),
             dnsService,
@@ -378,7 +398,20 @@ public sealed class DnsSettingsViewModelTests
             tcpTuningService: tcpTuningService,
             maintenanceService: maintenanceService,
             adapterNameService: adapterNameService,
+            gamingNetworkProfileService: gamingNetworkProfileService,
             uplinkLimitService: uplinkLimitService);
+
+    private sealed class FakeGamingNetworkProfileService(CommandExecutionResult result) : IGamingNetworkProfileService
+    {
+        public Task<IReadOnlyList<CommandExecutionResult>> ApplyAsync(string adapterName, CancellationToken ct = default) =>
+            ApplyWithinMutationLeaseAsync(adapterName, ct);
+
+        public Task<IReadOnlyList<CommandExecutionResult>> ApplyWithinMutationLeaseAsync(string adapterName, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<CommandExecutionResult>>([result]);
+
+        public Task<IReadOnlyList<CommandExecutionResult>> RestoreAsync(string adapterName, CancellationToken ct = default) =>
+            ApplyWithinMutationLeaseAsync(adapterName, ct);
+    }
 
     private sealed class FakeUplinkLimitService(UplinkLimitState state) : IUplinkLimitService
     {

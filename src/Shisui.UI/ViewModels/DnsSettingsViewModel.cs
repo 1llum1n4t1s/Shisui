@@ -875,7 +875,9 @@ public partial class DnsSettingsViewModel : ObservableObject
                     : "おまかせ高速化設定を適用しました";
                 if (_gamingNetworkProfileService is not null)
                 {
-                    StatusText += " ゲーム向け NIC 設定の保存値も確認済みです。";
+                    StatusText += results.Any(r => r.CommandLine == IGamingNetworkProfileService.UnsupportedCommandLine)
+                        ? " ゲーム向け NIC 設定は対象プロパティがないため変更していません。"
+                        : " ゲーム向け NIC 設定の保存値も確認済みです。";
                 }
             }
             else

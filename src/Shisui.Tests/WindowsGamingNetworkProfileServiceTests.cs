@@ -220,8 +220,77 @@ public sealed class WindowsGamingNetworkProfileServiceTests
         Assert.HasCount(1, executor.Calls);
         Assert.AreEqual(0, settings.SaveCount);
         Assert.IsEmpty(settings.Current.GamingNetworkProfileSnapshots);
-        StringAssert.Contains(results[^1].StandardError, "*InterruptModeration");
-        StringAssert.Contains(results[^1].StandardError, "未知の機種を推測せず");
+        Assert.IsTrue(results[^1].Success);
+        StringAssert.Contains(results[^1].StandardOutput, "*InterruptModeration");
+        StringAssert.Contains(results[^1].StandardOutput, "未知の機種を推測せず");
+    }
+
+    [TestMethod]
+    public async Task ApplyAsync_UnknownWifiDeviceIdleEnabled_DisablesViaWmiAndJournalsDriver()
+    {
+        const string device = WindowsGamingNetworkProfilePolicy.DeviceIdleEnabledKeyword;
+        var executor = new FakeExecutor();
+        executor.Success(BuffaloWifiState((device, "1")));
+        executor.Success("UPDATED");
+        executor.Success(BuffaloWifiState((device, "0")));
+        var settings = new FakeSettingsService();
+
+        var results = await Create(executor, settings).ApplyAsync("Wi-Fi");
+
+        Assert.IsTrue(results.All(result => result.Success));
+        Assert.HasCount(3, executor.Calls);
+        Assert.AreEqual(1, settings.SaveCount);
+        var journal = settings.Current.GamingNetworkProfileSnapshots.Single();
+        Assert.AreEqual("rt68cx21x64.sys", journal.PowerManagementDriverFileName);
+        Assert.AreEqual("1", journal.Properties.Single(p => p.RegistryKeyword == device).OriginalValue);
+        StringAssert.Contains(results[^1].StandardOutput, "読み戻し確認済み");
+    }
+
+    [TestMethod]
+    public async Task ApplyAsync_UnknownWifiDeviceIdleAlreadyDisabled_IsNoChange()
+    {
+        var executor = new FakeExecutor();
+        executor.Success(BuffaloWifiState((WindowsGamingNetworkProfilePolicy.DeviceIdleEnabledKeyword, "0")));
+        var settings = new FakeSettingsService();
+
+        var results = await Create(executor, settings).ApplyAsync("Wi-Fi");
+
+        Assert.IsTrue(results.All(result => result.Success));
+        Assert.HasCount(1, executor.Calls);
+        Assert.AreEqual(0, settings.SaveCount);
+        Assert.IsEmpty(settings.Current.GamingNetworkProfileSnapshots);
+        StringAssert.Contains(results[^1].StandardOutput, "既に適用値");
+    }
+
+    [TestMethod]
+    public async Task ApplyAsync_WifiDeviceIdle_DoesNotReportSelectiveSuspendDeferral()
+    {
+        var executor = new FakeExecutor();
+        executor.Success(BuffaloWifiState((WindowsGamingNetworkProfilePolicy.DeviceIdleEnabledKeyword, "1")));
+        executor.Success("UPDATED");
+        executor.Success(BuffaloWifiState((WindowsGamingNetworkProfilePolicy.DeviceIdleEnabledKeyword, "0")));
+
+        var results = await Create(executor, new FakeSettingsService()).ApplyAsync("Wi-Fi");
+
+        Assert.IsFalse(results.Any(result =>
+            result.StandardOutput.Contains("Selective Suspend", StringComparison.Ordinal) ||
+            result.StandardError.Contains("Selective Suspend", StringComparison.Ordinal)));
+    }
+
+    [TestMethod]
+    public async Task RestoreAsync_UnknownWifiDeviceIdle_RestoresAndRemovesJournal()
+    {
+        const string device = WindowsGamingNetworkProfilePolicy.DeviceIdleEnabledKeyword;
+        var executor = new FakeExecutor();
+        executor.Success(BuffaloWifiState((device, "0")));
+        executor.Success("UPDATED");
+        executor.Success(BuffaloWifiState((device, "1")));
+        var settings = SettingsWithJournal("BUFFALO WI-U3-2400XE2", (device, "1"));
+
+        var results = await Create(executor, settings).RestoreAsync("Wi-Fi");
+
+        Assert.IsTrue(results.All(result => result.Success));
+        Assert.IsEmpty(settings.Current.GamingNetworkProfileSnapshots);
     }
 
     [TestMethod]
@@ -259,9 +328,9 @@ public sealed class WindowsGamingNetworkProfileServiceTests
         Assert.HasCount(1, executor.Calls);
         Assert.AreEqual(0, settings.SaveCount);
         Assert.IsEmpty(settings.Current.GamingNetworkProfileSnapshots);
-        Assert.IsFalse(results[^1].Success);
-        StringAssert.Contains(results[^1].StandardError, "安全に確認できる対象プロパティ");
-        StringAssert.Contains(results[^1].StandardError, "再起動も不要");
+        Assert.IsTrue(results[^1].Success);
+        StringAssert.Contains(results[^1].StandardOutput, "安全に確認できる対象プロパティ");
+        StringAssert.Contains(results[^1].StandardOutput, "再起動も不要");
     }
 
     [TestMethod]
@@ -796,6 +865,14 @@ public sealed class WindowsGamingNetworkProfileServiceTests
             description: "RZ616 Wi-Fi 6E 160MHz",
             driverProvider: "MediaTek, Inc.",
             pnpDeviceId: "PCI\\VEN_14C3&DEV_0616&SUBSYS_061614C3",
+            properties: properties);
+
+    private static string BuffaloWifiState(params (string Keyword, string Value)[] properties) =>
+        WindowsGamingNetworkProfileParserTests.State(
+            interfaceType: 71,
+            description: "BUFFALO WI-U3-2400XE2",
+            driverProvider: "BUFFALO INC.",
+            pnpDeviceId: "USB\\VID_0411&PID_03A6\\0123456789",
             properties: properties);
 
     private static string RealtekEthernetState(params (string Keyword, string Value)[] properties) =>

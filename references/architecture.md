@@ -466,7 +466,17 @@ with binary 0/1 values. Their binary semantics were verified against `RTL8168H.n
   Both schemes journal the original value and driver filename; changed or missing identity and scheme changes block
   restoration. They take priority over Selective Suspend and are never mixed with each other or its journal. The WDF
   readback confirms saved registry configuration, not that the running driver has applied it. `PnPCapabilities` is not
-  changed. See [WDF user control](https://learn.microsoft.com/en-us/windows-hardware/drivers/wdf/user-control-of-device-idle-and-wake-behavior)
+  changed.
+  Physical Wi-Fi (type 71, HardwareInterface true) also gets the `MSPower_DeviceEnable` path, regardless of
+  manufacturer, through the same WMI scheme above (exact PnP ID match, Active=true, recheck before writing, original
+  value and driver filename journaled under `PowerManagement.DeviceIdleEnabled`, readback, restore). A missing WMI
+  instance or Active=false is skipped. A Wi-Fi device whose `Device Parameters\WDF` subkey exists (the presence of the `IdleInWorkingState` value is not checked) is neither queried nor
+  written (the WDF scheme is confirmed only for `rt68cx21x64.sys`). `PnPCapabilities` is never written directly; the
+  OS WMI API does it. There is no AC/DC distinction. Selective Suspend is not applied to Wi-Fi, and the hidden Realtek
+  USB Wi-Fi values `EnableUsbSS` / `LpsEn` / `IpsEn` are not handled. A target set of zero properties ("gaming NIC
+  settings: unsupported") is informational and counts as success; it alone does not turn a batch into "some settings
+  failed". Prompted by a BUFFALO WI-U3-2400XE2 (RTL8852CU, USB VID_0411) that kept "allow the computer to turn off this
+  device" enabled after one-click optimization. See [WDF user control](https://learn.microsoft.com/en-us/windows-hardware/drivers/wdf/user-control-of-device-idle-and-wake-behavior)
   and [the power management tab](https://learn.microsoft.com/en-us/windows-hardware/drivers/kernel/wmi-and-the-power-management-tab).
 `AMSDUTx=0` additionally requires physical Wi-Fi, exact provider `MediaTek, Inc.` and PCI VEN_14C3/DEV_0616
 with a device-token boundary. Its generated query/apply/restore policy checks the original bool/integer CIM types
@@ -478,7 +488,8 @@ mechanism for this driver. Transmit and receive operations have different respon
 that changing receive capability can never affect an AP. See Microsoft's
 [WDI transmit](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/wdi-transmit-operations-and-offloads)
 and [WDI receive](https://learn.microsoft.com/en-us/windows-hardware/drivers/network/wdi-receive-operations-and-offloads) contracts.
-This is not a generic manufacturer-independent Wi-Fi power switch. Missing properties are reported;
+Manufacturer-specific Wi-Fi values stay limited to confirmed models; only the OS-standard device power-off permission
+(`MSPower_DeviceEnable`) is manufacturer-independent. Missing properties are reported;
 malformed values, wrong media/provider combinations and identity changes cannot authorize writes or restore.
 The additional `*FlowControl` and `AdvancedEEE` targets are 0 and require physical Ethernet with a
 `PCI\VEN_10EC&` device identity; provider-name-only and USB matches do not authorize these two changes.

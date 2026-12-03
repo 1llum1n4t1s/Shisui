@@ -68,9 +68,10 @@ public static class WindowsGamingNetworkProfileCommandBuilder
             $"if($allowed -ccontains '{DeviceIdleEnabledKeyword}'){{try{{" +
             BuildWdfLookup() +
             "if($null -ne $wdf){" +
+            $"if($allowed -ccontains '{WdfDeviceIdleEnabledKeyword}'){{" +
             BuildWdfValidate() +
             $"$props+= [pscustomobject]@{{RegistryKeyword='{WdfDeviceIdleEnabledKeyword}';RegistryValues=@([string]$idle);ValidRegistryValues=@('0','1')}}" +
-            "}else{" +
+            "}}else{" +
             "if([string]::IsNullOrWhiteSpace([string]$a[0].DriverFileName)){throw 'Driver filename is unavailable'};" +
             BuildDeviceIdleQuery() +
             "if($d.Count -eq 1 -and $d[0].Active){" +
@@ -271,6 +272,7 @@ public static class WindowsGamingNetworkProfileCommandBuilder
         $"(([string]{adapterExpression}.DriverProvider).StartsWith('{WindowsGamingNetworkProfilePolicy.RealtekDriverProviderToken}',[StringComparison]::OrdinalIgnoreCase) -or " +
         $"[string]{adapterExpression}.PnPDeviceID -like '{WindowsGamingNetworkProfilePolicy.RealtekPciPnpPrefix}*' -or " +
         $"[string]{adapterExpression}.PnPDeviceID -like '{WindowsGamingNetworkProfilePolicy.RealtekUsbPnpPrefix}*')) -or " +
+        $"({quotedKeyword} -ceq '{DeviceIdleEnabledKeyword}' -and [int]{adapterExpression}.InterfaceType -eq {WindowsGamingNetworkProfilePolicy.WifiInterfaceType}) -or " +
         $"(({quotedKeyword} -ceq '{FlowControlKeyword}' -or {quotedKeyword} -ceq '{RealtekAdvancedEeeKeyword}') -and " +
         $"[int]{adapterExpression}.InterfaceType -eq {WindowsGamingNetworkProfilePolicy.EthernetInterfaceType} -and " +
         $"[string]{adapterExpression}.PnPDeviceID -like '{WindowsGamingNetworkProfilePolicy.RealtekPciPnpPrefix}*') -or " +

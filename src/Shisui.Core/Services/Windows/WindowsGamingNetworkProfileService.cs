@@ -57,8 +57,8 @@ public sealed class WindowsGamingNetworkProfileService(
 
         if (current.Properties.Count == 0)
         {
-            results.Add(Failure(
-                "ゲーム向け NIC 設定: 非対応",
+            results.Add(Success(
+                IGamingNetworkProfileService.UnsupportedCommandLine,
                 $"この NIC では安全に確認できる対象プロパティ ({string.Join(" / ", applicableKeywords.Select(DisplayKeyword))}) が見つかりません。" +
                 "未知の機種を推測せず、変更していません。今回の操作による PC 再起動も不要です。"));
             return results;
@@ -89,7 +89,9 @@ public sealed class WindowsGamingNetworkProfileService(
         var hasDeviceIdleJournal = journal?.Properties.Any(p => IsDeviceIdleKeyword(p.RegistryKeyword)) == true;
         var wantsDeviceIdle = changes.Any(p => IsDeviceIdleKeyword(p.RegistryKeyword));
         var hasDeviceIdle = current.Properties.Any(p => IsDeviceIdleKeyword(p.RegistryKeyword));
-        var skipSelective = hasDeviceIdleJournal || !string.IsNullOrEmpty(current.DeviceIdleError) || (hasDeviceIdle && !hasSelectiveJournal);
+        var appliesSelective = applicableKeywords.Contains(WindowsGamingNetworkProfilePolicy.SelectiveSuspendKeyword, StringComparer.Ordinal);
+        var skipSelective = appliesSelective &&
+            (hasDeviceIdleJournal || !string.IsNullOrEmpty(current.DeviceIdleError) || (hasDeviceIdle && !hasSelectiveJournal));
         var skipDeviceIdle = wantsDeviceIdle && hasSelectiveJournal;
         if (skipDeviceIdle)
         {
