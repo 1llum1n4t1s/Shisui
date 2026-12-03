@@ -51,3 +51,9 @@ ICMP の遅延診断（4/30/100 回の計測、p95、ジッター）と、その
 ## 採用済みの設計判断
 
 Core/UI/Tests 分離、`net11.0`、Native AOT、ロケール非依存出力、実行時昇格、CI 署名リリースの理由とトレードオフを [design-decisions.md](docs/design/design-decisions.md) にまとめています。
+
+## 関連文書
+
+- OS コマンドと API の結果判定: [api-reference.md](docs/design/api-reference.md)
+- 低遅延設定の根拠の扱い: [conventions.md](docs/design/conventions.md)
+- 実機での検証結果: [testing.md](docs/design/testing.md)
