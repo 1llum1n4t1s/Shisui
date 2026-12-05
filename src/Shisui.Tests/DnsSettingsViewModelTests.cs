@@ -247,6 +247,40 @@ public sealed class DnsSettingsViewModelTests
     }
 
     [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task QuickOptimization_DwmReset_RunsLastAndFailureDoesNotFailNetworkResult(bool dwmSuccess)
+    {
+        var order = new List<string>();
+        using var gate = new NetworkMutationGate();
+        var viewModel = CreateViewModel(new FakeDnsConfigurationService(), gate,
+            dwmResetService: new FakeDwmResetService(dwmSuccess, order));
+        viewModel.CommandExecuted += (_, result) => order.Add(result.CommandLine);
+
+        await new AutoOptimizationViewModel(viewModel, gate).RunQuickOptimizationCommand.ExecuteAsync(null);
+
+        Assert.AreEqual("dwm-reset", order[^1]);
+        Assert.AreEqual(1, order.Count(value => value == "dwm"));
+        Assert.IsFalse(viewModel.StatusText.Contains("一部の設定が失敗"));
+        StringAssert.Contains(viewModel.StatusText, dwmSuccess ? "DWM をリセットしました" : "DWM のリセットに失敗しました");
+        Assert.IsFalse(viewModel.IsBusy);
+    }
+
+    [TestMethod]
+    public async Task QuickOptimization_AbortBeforeEnd_DoesNotResetDwm()
+    {
+        var order = new List<string>();
+        using var gate = new NetworkMutationGate();
+        var viewModel = CreateViewModel(new FakeDnsConfigurationService(), gate,
+            tcpTuningService: new RecordingTcpTuningService { Abort = true },
+            dwmResetService: new FakeDwmResetService(true, order));
+
+        await new AutoOptimizationViewModel(viewModel, gate).RunQuickOptimizationCommand.ExecuteAsync(null);
+
+        CollectionAssert.DoesNotContain(order, "dwm");
+    }
+
+    [TestMethod]
     public async Task SelectedPresetChanged_OlderDohResult_DoesNotOverwriteLatestPreset()
     {
         if (!OperatingSystem.IsWindows())
@@ -386,7 +420,8 @@ public sealed class DnsSettingsViewModelTests
         INetworkAdapterService? adapterService = null,
         IDohConfigurationService? dohService = null,
         IUplinkLimitService? uplinkLimitService = null,
-        IGamingNetworkProfileService? gamingNetworkProfileService = null) =>
+        IGamingNetworkProfileService? gamingNetworkProfileService = null,
+        IDwmResetService? dwmResetService = null) =>
         new(
             adapterService ?? new FakeNetworkAdapterService(),
             dnsService,
@@ -399,7 +434,18 @@ public sealed class DnsSettingsViewModelTests
             maintenanceService: maintenanceService,
             adapterNameService: adapterNameService,
             gamingNetworkProfileService: gamingNetworkProfileService,
-            uplinkLimitService: uplinkLimitService);
+            uplinkLimitService: uplinkLimitService,
+            dwmResetService: dwmResetService);
+
+    private sealed class FakeDwmResetService(bool success, List<string> order) : IDwmResetService
+    {
+        public Task<CommandExecutionResult> ResetAsync(CancellationToken ct = default)
+        {
+            order.Add("dwm");
+            return Task.FromResult(new CommandExecutionResult(success, "dwm-reset", success ? 0 : 1, string.Empty,
+                success ? string.Empty : "失敗"));
+        }
+    }
 
     private sealed class FakeGamingNetworkProfileService(CommandExecutionResult result) : IGamingNetworkProfileService
     {
@@ -577,6 +623,7 @@ public sealed class DnsSettingsViewModelTests
                 [TcpGlobalOption.FastOpen] = "Enabled",
             }, "Normal", AutoTuningLevelEffective: "Local", InitialRto: "1000", MaxSynRetransmissions: "4");
         public bool ThrowOnRead { get; init; }
+        public bool Abort { get; init; }
 
         /// <summary>SetTcpAckFrequency の呼び出し (Calls の順序検証を変えないよう別に記録する)。</summary>
         public List<string> AckCalls { get; } = [];
@@ -585,7 +632,7 @@ public sealed class DnsSettingsViewModelTests
             string adapterId, bool enabled, CancellationToken ct = default)
         {
             AckCalls.Add($"{adapterId}:{enabled}");
-            return Task.FromResult(Success());
+            return Task.FromResult(Abort ? Success() with { RequiresOperationAbort = true } : Success());
         }
 
         public override Task<TcpSettingsSnapshot> GetCurrentStateAsync(CancellationToken ct = default)

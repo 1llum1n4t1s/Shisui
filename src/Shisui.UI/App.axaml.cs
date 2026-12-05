@@ -73,6 +73,7 @@ public partial class App : Application
             services.AddSingleton<ITcpTuningService, Core.Services.Windows.WindowsTcpTuningService>();
             services.AddSingleton<INetworkMaintenanceService, Core.Services.Windows.WindowsNetworkMaintenanceService>();
             services.AddSingleton<IIpStackResetService, Core.Services.Windows.WindowsIpStackResetService>();
+            services.AddSingleton<IDwmResetService, Core.Services.Windows.WindowsDwmResetService>();
             services.AddSingleton<IWinsockCatalogInspector, Core.Services.Windows.WindowsWinsockCatalogInspector>();
             services.AddSingleton<IWinsockResetService, Core.Services.Windows.WindowsWinsockResetService>();
             services.AddSingleton<IWinHttpAutoProxyApi, Core.Services.Windows.WindowsWinHttpAutoProxyApi>();

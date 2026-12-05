@@ -211,6 +211,11 @@ must agree before each operation and after query. Release has a 15-second timeou
 fresh independent 60-second token, even after release failure/cancellation. Bounded readback checks a usable
 DHCP address and restoration of any previously present default gateway; failure remains visible in results.
 Adapter names that could expand to multiple adapters or alter quoting are rejected. macOS omits the service.
+As the very last step, after results are reported and saved, optional Windows `IDwmResetService`
+(`WindowsDwmResetService`, command text from the pure `WindowsDwmResetCommandBuilder`) runs
+`taskkill /f /im dwm.exe` so Winlogon restarts DWM (the screen briefly blacks out). Its result is raised
+separately and appended to the status text; it is excluded from the all-succeeded decision, and an earlier
+abort skips it. macOS omits the service.
 The remaining sequence switches the selected preset to
 Cloudflare standard, enables DoH if the preset supports it, flushes the DNS cache, and — when
 `INetworkMaintenanceService` is available (Windows; injected as `INetworkMaintenanceService? = null` the same

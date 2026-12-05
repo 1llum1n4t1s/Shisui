@@ -28,6 +28,7 @@ public partial class DnsSettingsViewModel : ObservableObject
     private readonly IWinHttpCacheService? _winHttpCacheService;
     private readonly IIpStackResetService? _ipStackResetService;
     private readonly IUplinkLimitService? _uplinkLimitService;
+    private readonly IDwmResetService? _dwmResetService;
     private int _adapterDetailsRequestVersion;
     private int _dohStateRequestVersion;
     private int _busyOperationCount;
@@ -186,6 +187,8 @@ public partial class DnsSettingsViewModel : ObservableObject
                 items.Add("WinHTTP 自動検出キャッシュ：削除");
             if (_adapterNameService is not null)
                 items.Add("切断済み NIC 登録：削除 / 接続名：連番整理");
+            if (_dwmResetService is not null)
+                items.Add("DWM（画面描画）：最後にリセット（画面が一瞬暗転します）");
             return string.Join(Environment.NewLine, items.Select(item => "• " + item));
         }
     }
@@ -208,9 +211,11 @@ public partial class DnsSettingsViewModel : ObservableObject
         IWinHttpCacheService? winHttpCacheService = null,
         IIpStackResetService? ipStackResetService = null,
         IDnsClientRepairService? dnsClientRepairService = null,
-        IUplinkLimitService? uplinkLimitService = null)
+        IUplinkLimitService? uplinkLimitService = null,
+        IDwmResetService? dwmResetService = null)
     {
         _uplinkLimitService = uplinkLimitService;
+        _dwmResetService = dwmResetService;
         _adapterService = adapterService;
         _dnsService = dnsService;
         _cacheService = cacheService;
@@ -897,6 +902,26 @@ public partial class DnsSettingsViewModel : ObservableObject
             {
                 StatusText += " DNS の現在状態に未解決または確認不能の項目があります。";
                 StatusText += settingsSaved ? " PC 再起動後のアプリ起動時に再確認します。" : " 再確認待ちを保存できず、次回起動時の自動確認は保証できません。";
+            }
+
+            // ネットワーク設定の適用結果とは別枠で、最後に DWM をリセットする。失敗しても上の判定は変えない。
+            if (_dwmResetService is not null)
+            {
+                OneClickProgressText = "DWM をリセットしています (画面が一瞬暗転します)";
+                CommandExecutionResult dwmResult;
+                try
+                {
+                    dwmResult = await _dwmResetService.ResetAsync();
+                }
+                catch (Exception ex)
+                {
+                    dwmResult = new(false, "DWM のリセット", -1, string.Empty, ex.Message);
+                    LoggerBootstrap.Log.Error("おまかせ高速化設定の DWM リセットに失敗しました", ex);
+                }
+                CommandExecuted?.Invoke(this, dwmResult);
+                StatusText += dwmResult.Success
+                    ? " DWM をリセットしました (画面が一瞬暗転します)。"
+                    : " DWM のリセットに失敗しました (ネットワーク設定の適用結果には影響しません)。ログを確認してください。";
             }
         }
         catch (Exception ex)
