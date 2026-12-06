@@ -12,4 +12,4 @@
 - リリースワークフロー、または Sigilune のログイン事前確認とローカルのリリーススクリプトは、[release-process.md](release-process.md) のとおりに実行する。バージョンは `/vava` だけで変更し、`Directory.Build.props` の `<Version>` を手で編集しない。
 - 署名済みの PerMachine MSI を公開し、生成される PerUser の Setup.exe は公開しない。公開の順序・ロールバック・キャッシュ消去・保持期間は DESIGN にある。
 - `Shisui.UI.exe` とそのアセンブリ名は変えない。変えると `avares://Shisui.UI/...` のリソースが壊れる。ショートカットと表示名は `--packTitle` により `Shisui` になる。
-- 旧 `shisui.nephilim.jp` の更新エンドポイントは 2027/05/31 まで維持する。リダイレクトは `/` だけにし、更新マニフェストとパッケージは移行期間中も直接ダウンロードできる状態を保つ。
+- 旧 `shisui.nephilim.jp` の更新エンドポイントは、`nephilim.jp` ゾーンが 2026-12-06 に Cloudflare から削除されたため終了した。現行の更新元は `shisui.kagayoi.com`。

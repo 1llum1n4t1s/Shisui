@@ -35,4 +35,4 @@ Design: [DESIGN.md](DESIGN.md#設定と更新). Before changing updates, packagi
 - Keep `Velopack` and the `$VpkVersion` pin in sync.
 - Publish the Sigilune-signed PerMachine MSI, never the PerUser Setup.exe.
 - Keep `Shisui.UI.exe` and its assembly name (`avares://Shisui.UI/...`).
-- Keep the legacy `shisui.nephilim.jp` endpoint until 2027/05/31; redirect only `/`.
+- The legacy `shisui.nephilim.jp` endpoint is gone: the `nephilim.jp` zone was deleted from Cloudflare on 2026-12-06. The current update host is `shisui.kagayoi.com`.
