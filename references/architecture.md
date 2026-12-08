@@ -47,7 +47,7 @@ correctly for its target executable's own parsing convention. DNS address values
 command construction, and embedded double quotes in raw netsh string arguments are rejected.
 
 On Windows, `ProcessCommandExecutor` does not pass those short executable names to the OS search path. The known
-system commands used by Shisui (`netsh`, `powershell`, `ipconfig`, `pnputil`, `nbtstat`, `route`, and `netcfg`)
+system commands used by Shisui (`netsh`, `powershell`, `ipconfig`, `pnputil`, `nbtstat`, `route`, `netcfg`, `powercfg`, and `taskkill`)
 are resolved to absolute paths below `Environment.SystemDirectory` (PowerShell uses its fixed
 `WindowsPowerShell\v1.0` subdirectory), and unknown relative executables are rejected. The child working directory
 is also System32. This is required because the whole app is elevated and an unqualified executable search could

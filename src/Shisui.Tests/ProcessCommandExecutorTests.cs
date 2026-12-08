@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
 using Shisui.Core.Services;
+using Shisui.Core.Services.Windows;
 
 namespace Shisui.Tests;
 
@@ -16,6 +17,7 @@ public sealed class ProcessCommandExecutorTests
     [DataRow("route", "route.exe")]
     [DataRow("netcfg", "netcfg.exe")]
     [DataRow("powercfg", "powercfg.exe")]
+    [DataRow(WindowsDwmResetCommandBuilder.FileName, "taskkill.exe")]
     public void ResolveWindowsExecutablePath_SystemCommand_UsesSystemDirectory(
         string fileName,
         string expectedFileName)
