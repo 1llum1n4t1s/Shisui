@@ -32,7 +32,7 @@
 - Windows の正式配布物は署名済み PerMachine MSI です。新しい PerUser `Setup.exe` は公開せず、旧配布物は[更新と配布](release-process.md)の保持方針に従います。旧 PerUser 版を
   ユーザー書き込み可能な場所から管理者実行し続けません。移行・修復対象は検証済みの既知パスに限定します。
   ダウンロードした MSI は書換え・削除を拒否する同一ハンドルで署名検証し、そのハンドルから再解析ポイントを解決した最終パスだけを `msiexec` へ渡して終了まで保持します。
-- 自動更新元は `https://shisui.kagayoi.com` の `releases.win.json` です。旧
+- 自動更新元は `https://shisui.kagayoi.com` の `releases.win.json` です。
   旧 `shisui.nephilim.jp` は、`nephilim.jp` ゾーンが 2026-12-06 に Cloudflare から削除されたため配信を終了しました。
 
 関連文書: [DESIGN.md](../../DESIGN.md)
