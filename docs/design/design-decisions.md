@@ -15,7 +15,7 @@
 - **実行時昇格**: `requireAdministrator` manifest ではなく Velopack フック後の自己昇格を選び、
   インストーラー互換性と一度だけの UAC を両立します。
 - **CI 署名リリース**: Sigilune が SimplySign Desktop なしで Certum のクラウド鍵を使えるため、main の commit に付けた軽量タグ `v<版>` の push で起動する
-  `release.yml` が `release-local.ps1` を実行して署名・配信します。再現可能な固定 CLI と
+  `release.yml` が `release-local.ps1` を実行して署名・配信します。最新安定版の Velopack CLI とライブラリの版の一致確認、
   検証・ロールバックを含む `release-local.ps1` に配布責務を集約し、ローカル実行も同じ手順で動きます。
   TOTP 登録情報を持つ Secrets は Environment `release` のジョブだけが読みます。
 

@@ -16,8 +16,14 @@
 
 1. ViewModel が入力と選択状態を固定し、ViewModel または複合操作を担う service が共有ゲート `INetworkMutationGate` のリースを取得します。
 2. Core のインターフェースを実装する service が、純粋な builder/catalog でコマンドを生成します。
-3. executor が外部プロセスを実行し、service または純粋な parser が結果をモデルへ変換します。Winsock 登録の検査と WinHTTP キャッシュ操作は、専用の API 抽象を介して Windows ネイティブ API を呼びます。
+3. executor が外部プロセスを実行し、service または純粋な parser が結果をモデルへ変換します。Winsock 登録の検査と WinHTTP キャッシュ操作は、専用の API 抽象を介して Windows ネイティブ API を呼びます。Windows の Ping は executor を使わず、service が .NET の `Ping` をアプリ内で実行します。
 4. executor が開始・終了、所要時間、終了コード、標準出力・標準エラーをファイルへ記録します（[設定の保存とログ](data-model.md)）。
+
+## ウィンドウ背景
+
+`MainWindow` はアクリルの上にテーマ色の半透明層を重ね、背後が明るくても文字とのコントラストを保ちます。
+Windows は透過効果 OFF やリモートデスクトップでもアクリルを適用済みと報告するため、`AcrylicFallbackHelper` が OS の状態も確認し、
+効かない環境ではテーマ色の不透明背景へ切り替えます。
 
 ## 共有ゲート
 

@@ -7,7 +7,8 @@ Shisui の構造、責務、境界、不変条件の要約です。詳細は `do
 ## 目的と配布範囲
 
 DNS 設定、通信診断、アダプター情報、Windows の TCP・メンテナンス操作を一つの Avalonia UI で扱います。
-正式な配布経路は Windows win-x64 のみで、macOS は実機検証・署名未実施です。詳細は [overview.md](docs/design/overview.md)。
+コードは Windows と macOS を対象に `net11.0` で構成しますが、署名・インストーラー・自動更新を含む正式な配布経路は Windows win-x64 のみです。
+macOS 実装はコンパイルとパーサーの単体テストまでで、実機検証と署名・notarization は行っていません。
 
 ## 主要コンポーネント
 
