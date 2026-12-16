@@ -31,6 +31,19 @@
 
           <Border Background="{DynamicResource Brush.ContainerAlt}" CornerRadius="8" Padding="12,10">
             <StackPanel Spacing="8">
+              <TextBlock Text="適用する DNS" FontWeight="SemiBold" />
+              <ComboBox ItemsSource="{Binding DnsSettings.OneClickPresets}"
+                        SelectedItem="{Binding DnsSettings.SelectedOneClickPreset}"
+                        AutomationProperties.Name="おまかせ高速化で適用する DNS"
+                        IsEnabled="{Binding !IsOperationRunning}"
+                        HorizontalAlignment="Stretch">
+                <ComboBox.ItemTemplate>
+                  <StaticResource ResourceKey="DnsPresetItemTemplate" />
+                </ComboBox.ItemTemplate>
+              </ComboBox>
+              <ContentControl Content="{Binding DnsSettings}" ContentTemplate="{StaticResource NextDnsIdInputTemplate}"
+                              IsVisible="{Binding DnsSettings.IsOneClickNextDnsSelected}"
+                              IsEnabled="{Binding !IsOperationRunning}" />
               <Button Content="おまかせ高速化設定" Command="{Binding RunQuickOptimizationCommand}"
                       Classes="accent" IsEnabled="{Binding !IsOperationRunning}" HorizontalAlignment="Left" />
               <TextBlock Text="{Binding DnsSettings.OneClickOptimizeDescription}" Classes="caption"

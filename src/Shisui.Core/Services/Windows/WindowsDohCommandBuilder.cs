@@ -42,6 +42,22 @@ public static class WindowsDohCommandBuilder
         return WindowsPowerShellArgumentEncoder.Encode(script);
     }
 
+    /// <summary>指定した接頭辞のテンプレートの登録だけを削除し、残っていないことを読み戻す。</summary>
+    public static string BuildRemoveTemplatesArguments(DnsServerSet servers, string templatePrefix)
+    {
+        var script = WindowsDohStateCommandBuilder.BuildPrelude(CollectAddresses(servers)) +
+            // DoH のコマンドが無い Windows には登録も存在しないため、何もせず成功にする。
+            "if(-not(Get-Command Get-DnsClientDohServerAddress -ErrorAction SilentlyContinue)){'DOHREMOVE=VERIFIED';exit 0};" +
+            "$prefix=" + WindowsPowerShellLiteral.Quote(templatePrefix) + ";" +
+            "$all=@(Get-DnsClientDohServerAddress -ErrorAction Stop);" +
+            "$old=@(foreach($ip in $targets){if(@(Find-Doh $all $ip|Where-Object{([string]$_.DohTemplate).StartsWith($prefix,[StringComparison]::OrdinalIgnoreCase)}).Count -gt 0){$ip}});" +
+            "foreach($ip in $old){Remove-DnsClientDohServerAddress -ServerAddress $ip -Confirm:$false -ErrorAction Stop|Out-Null};" +
+            "$after=@(Get-DnsClientDohServerAddress -ErrorAction Stop);" +
+            "foreach($ip in $old){if(@(Find-Doh $after $ip).Count -ne 0){throw 'DoH removal readback mismatch'}};" +
+            "'DOHREMOVE=VERIFIED'";
+        return WindowsPowerShellArgumentEncoder.Encode(script);
+    }
+
     /// <summary>
     /// 設定対象の全サーバーの DoH 登録を削除する。グローバル設定 (doh=yes) は他の DoH 登録に
     /// 影響しうるため意図的に触らない。

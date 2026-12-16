@@ -79,6 +79,26 @@ public partial class DnsSettingsViewModel : ObservableObject
     [ObservableProperty]
     private DnsProviderPreset selectedPreset = DnsPresetCatalog.CloudflareStandard;
 
+    /// <summary>「おまかせ高速化設定」で選べる DNS (「設定なし」を含む)。</summary>
+    public IReadOnlyList<DnsProviderPreset> OneClickPresets => DnsPresetCatalog.OneClickOptions;
+
+    /// <summary>「おまかせ高速化設定」で適用する DNS。既定は Cloudflare (標準)。</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(OneClickOptimizeDescription))]
+    [NotifyPropertyChangedFor(nameof(IsOneClickNextDnsSelected))]
+    private DnsProviderPreset selectedOneClickPreset = DnsPresetCatalog.CloudflareStandard;
+
+    /// <summary>NextDNS の設定 ID の入力値 (DNS タブとおまかせ高速化設定で共有)。空欄は Linked IP。</summary>
+    [ObservableProperty]
+    private string nextDnsId = string.Empty;
+
+    // 入力途中の打鍵ごとに DoH 状態を読み直さないよう、有効と判定した ID の変化だけを追う。
+    private string? _resolvedNextDnsId;
+
+    public bool IsNextDnsSelected => SelectedPreset.Id == DnsPresetCatalog.NextDns.Id;
+
+    public bool IsOneClickNextDnsSelected => SelectedOneClickPreset.Id == DnsPresetCatalog.NextDns.Id;
+
     [ObservableProperty]
     private string customIpv4Primary = string.Empty;
 
@@ -124,10 +144,10 @@ public partial class DnsSettingsViewModel : ObservableObject
     public bool IsCustomPresetSelected => SelectedPreset.Id == DnsPresetCatalog.Custom.Id;
 
     /// <summary>DoH チェックボックスを表示するか (Windows かつサービス登録済みかつ選択中プリセットが対応)。</summary>
-    public bool IsDohAvailable => IsWindows && _dohService is not null && SelectedPreset.DohTemplate is not null;
+    public bool IsDohAvailable => IsWindows && _dohService is not null && Resolve(SelectedPreset).DohTemplate is not null;
 
     /// <summary>DoT チェックボックスを表示するか (Windows かつサービス登録済みかつ選択中プリセットが対応)。</summary>
-    public bool IsDotAvailable => IsWindows && _dotService is not null && SelectedPreset.DotHost is not null;
+    public bool IsDotAvailable => IsWindows && _dotService is not null && Resolve(SelectedPreset).DotHost is not null;
 
     /// <summary>DoH/DoT 併用時の説明キャプションを表示するか (両方のチェックボックスが表示されているときだけ)。</summary>
     public bool ShowDohDotInteractionNote => IsDohAvailable && IsDotAvailable;
@@ -135,17 +155,21 @@ public partial class DnsSettingsViewModel : ObservableObject
     /// <summary>「おまかせ高速化設定」で BBR2 輻輳制御を有効化し、TCP 詳細設定を整えるか (Windows かつサービス登録済みのときだけ)。</summary>
     public bool IsTcpOptimizationAvailable => _tcpTuningService is not null;
 
-    /// <summary>「おまかせ高速化設定」で NetBIOS 名前・ARP・経路キャッシュもあわせてクリアするか (Windows かつサービス登録済みのときだけ)。</summary>
-    public bool IsCacheMaintenanceAvailable => _maintenanceService is not null;
-
     /// <summary>一括適用する設定を、項目と変更内容だけで示す。</summary>
     public string OneClickOptimizeDescription
     {
         get
         {
-            var items = new List<string> { "DNS：Cloudflare", _dnsClientRepairService is null
-                ? "DNS キャッシュ：削除" : "DNS Client：キャッシュ再構築・NRPT / hosts・名前解決を確認" };
-            if (IsWindows && _dohService is not null)
+            var dnsPreset = Resolve(SelectedOneClickPreset);
+            var items = new List<string>
+            {
+                dnsPreset.Id == DnsPresetCatalog.None.Id
+                    ? "DNS：自動取得（DHCP）に戻す（手動設定を解除）"
+                    : "DNS：" + dnsPreset.Name,
+                _dnsClientRepairService is null
+                    ? "DNS キャッシュ：削除" : "DNS Client：キャッシュ再構築・NRPT / hosts・名前解決を確認",
+            };
+            if (IsWindows && _dohService is not null && dnsPreset.DohTemplate is not null)
                 items.Add("DoH：ON");
             if (_tcpTuningService is not null)
             {
@@ -246,6 +270,18 @@ public partial class DnsSettingsViewModel : ObservableObject
             }
         }
 
+        // 「おまかせ高速化設定」で前回選んだ DNS を復元する (未保存・不明な Id は既定の Cloudflare 標準のまま)。
+        var lastOneClickId = _settingsService.Current.OneClickDnsPresetId;
+        if (lastOneClickId is not null)
+        {
+            selectedOneClickPreset = DnsPresetCatalog.OneClickOptions.FirstOrDefault(p => p.Id == lastOneClickId)
+                                     ?? selectedOneClickPreset;
+        }
+
+        // NextDNS の設定 ID を復元する (下の DoH 状態の取得より前に必要)。
+        nextDnsId = _settingsService.Current.NextDnsId ?? string.Empty;
+        DnsPresetCatalog.TryNormalizeNextDnsId(nextDnsId, out _resolvedNextDnsId);
+
         // カスタムプリセットの前回入力 IP を復元する (フィールド直接代入、OnChanged 不要)。
         if (selectedPreset.Id == DnsPresetCatalog.Custom.Id)
         {
@@ -259,7 +295,7 @@ public partial class DnsSettingsViewModel : ObservableObject
 
         // 起動時に、選択中プリセットの DoH 実状態をチェックボックス・バッジへ反映する
         // (UseDoh は設定ファイルに保存せず、OS の実際の登録状況を単一の真実とする)。
-        _ = RefreshDohStateAsync(SelectedPreset.Servers);
+        _ = RefreshDohStateAsync(Resolve(SelectedPreset).Servers);
         _ = VerifyPendingDnsHealthAsync();
     }
 
@@ -299,7 +335,7 @@ public partial class DnsSettingsViewModel : ObservableObject
     {
         NotifySelectedPresetDependentPropertiesChanged();
         // プリセットを切り替えたら、その宛先の DoH 実状態を取り直してチェックボックス・バッジへ反映する。
-        _ = RefreshDohStateAsync(value.Servers);
+        _ = RefreshDohStateAsync(Resolve(value).Servers);
         // DoT は OS 側に状態読み取り手段が無いため (IDotConfigurationService 参照)、
         // 前のプリセットのチェック状態を持ち越さないよう明示的にリセットする。
         UseDot = false;
@@ -310,9 +346,71 @@ public partial class DnsSettingsViewModel : ObservableObject
     private void NotifySelectedPresetDependentPropertiesChanged()
     {
         OnPropertyChanged(nameof(IsCustomPresetSelected));
+        OnPropertyChanged(nameof(IsNextDnsSelected));
         OnPropertyChanged(nameof(IsDohAvailable));
         OnPropertyChanged(nameof(IsDotAvailable));
         OnPropertyChanged(nameof(ShowDohDotInteractionNote));
+    }
+
+    partial void OnNextDnsIdChanged(string value)
+    {
+        DnsPresetCatalog.TryNormalizeNextDnsId(value, out var id);
+        if (id == _resolvedNextDnsId)
+            return;
+
+        _resolvedNextDnsId = id;
+        OnPropertyChanged(nameof(OneClickOptimizeDescription));
+        if (IsNextDnsSelected)
+        {
+            NotifySelectedPresetDependentPropertiesChanged();
+            _ = RefreshDohStateAsync(Resolve(SelectedPreset).Servers);
+            UseDot = false;
+            PingStatusText = string.Empty;
+        }
+    }
+
+    private DnsProviderPreset Resolve(DnsProviderPreset preset) => DnsPresetCatalog.Resolve(preset, NextDnsId);
+
+    private bool IsNextDnsIdInvalid(DnsProviderPreset preset) =>
+        preset.Id == DnsPresetCatalog.NextDns.Id && !DnsPresetCatalog.TryNormalizeNextDnsId(NextDnsId, out _);
+
+    private const string InvalidNextDnsIdMessage = "NextDNS の設定 ID は 16 進数の 6 文字 (0-9, a-f) で入力するか、空欄にしてください";
+
+    /// <summary>適用した NextDNS の設定 ID を保存対象へ反映する。</summary>
+    private void RememberNextDnsId(DnsProviderPreset preset)
+    {
+        if (preset.Id == DnsPresetCatalog.NextDns.Id && DnsPresetCatalog.TryNormalizeNextDnsId(NextDnsId, out var id))
+            _settingsService.Current.NextDnsId = id;
+    }
+
+    /// <summary>
+    /// NextDNS の適用前に、共通 IPv4 に残る別の設定 ID の暗号化 DNS 登録を解除する。ID なし (Linked IP) では
+    /// NextDNS の DoH 登録があれば毎回削除する (残すと旧 ID の設定へ問い合わせ続ける。該当なしは何もしない)。
+    /// 中断が必要な結果は <paramref name="results"/> へ入れて返し、呼び出し側が中断する。
+    /// </summary>
+    private async Task RemoveOldNextDnsEncryptionAsync(
+        DnsProviderPreset preset, string? previousId, List<CommandExecutionResult> results)
+    {
+        if (!IsWindows || preset.Id != DnsPresetCatalog.NextDns.Id)
+            return;
+
+        var shared = preset.Servers with { Ipv6Primary = null, Ipv6Secondary = null };
+        if (_dotService is not null && DnsPresetCatalog.TryNormalizeNextDnsId(previousId, out var oldId) && oldId is not null
+            && preset.DotHost != DnsPresetCatalog.Resolve(DnsPresetCatalog.NextDns, oldId).DotHost)
+        {
+            // DoT は登録の有無を読めないため、解除を試すだけにしてログへ残し、成否の判定には含めない。
+            var dotResults = await _dotService.DisableAsync(shared);
+            if (dotResults.Any(result => result.RequiresOperationAbort))
+            {
+                results.AddRange(dotResults);
+                return;
+            }
+
+            RaiseCommandExecuted(dotResults);
+        }
+
+        if (_dohService is not null && preset.DohTemplate is null)
+            results.Add(await _dohService.RemoveTemplatesAsync(shared, DnsPresetCatalog.NextDnsDohPrefix));
     }
 
     [RelayCommand]
@@ -382,8 +480,15 @@ public partial class DnsSettingsViewModel : ObservableObject
             return;
         }
 
+        if (IsNextDnsIdInvalid(SelectedPreset))
+        {
+            StatusText = InvalidNextDnsIdMessage;
+            return;
+        }
+
         // await をまたぐ操作では、UIの選択状態を一度だけ読み取って固定する。
-        var preset = SelectedPreset;
+        var preset = Resolve(SelectedPreset);
+        var previousNextDnsId = _settingsService.Current.NextDnsId;
         var customIpv4Primary = NullIfEmpty(CustomIpv4Primary);
         var customIpv4Secondary = NullIfEmpty(CustomIpv4Secondary);
         var customIpv6Primary = NullIfEmpty(CustomIpv6Primary);
@@ -426,6 +531,13 @@ public partial class DnsSettingsViewModel : ObservableObject
                 throw new InvalidOperationException("DNS 設定処理の終了を確認できないため、後続の変更を中断しました。");
             }
 
+            await RemoveOldNextDnsEncryptionAsync(preset, previousNextDnsId, results);
+            if (results.Any(result => result.RequiresOperationAbort))
+            {
+                RaiseCommandExecuted(results);
+                throw new InvalidOperationException("旧 NextDNS 登録の解除の終了を確認できないため、後続の変更を中断しました。");
+            }
+
             if (dohAvailable)
             {
                 var dohResults = useDoh
@@ -453,6 +565,8 @@ public partial class DnsSettingsViewModel : ObservableObject
 
             _settingsService.Current.LastSelectedAdapterId = adapter.Id;
             _settingsService.Current.LastSelectedPresetId = preset.Id;
+            _settingsService.Current.DnsHealthPendingWithoutDns = false;
+            RememberNextDnsId(preset);
             if (isCustomPreset)
             {
                 _settingsService.Current.CustomIpv4Primary = customIpv4Primary;
@@ -528,6 +642,17 @@ public partial class DnsSettingsViewModel : ObservableObject
             return;
         }
 
+        // await をまたぐため、事前に選んだ DNS は一度だけ読み取って固定する。「設定なし」は DNS を自動取得へ戻す。
+        if (IsNextDnsIdInvalid(SelectedOneClickPreset))
+        {
+            StatusText = InvalidNextDnsIdMessage;
+            return;
+        }
+
+        var oneClickChoice = SelectedOneClickPreset;
+        var oneClickPreset = Resolve(oneClickChoice);
+        var previousNextDnsId = _settingsService.Current.NextDnsId;
+        var clearDns = oneClickPreset.Id == DnsPresetCatalog.None.Id;
         using var diagnosticOperation = LoggerBootstrap.BeginOperation("おまかせ高速化設定", SelectedAdapter.Id);
         var results = new List<CommandExecutionResult>();
         var resultsReported = false;
@@ -537,6 +662,7 @@ public partial class DnsSettingsViewModel : ObservableObject
         DnsClientRepairBaseline? dnsBaseline = null;
         DnsClientRepairReport? dnsHealthReport = null;
         var dnsPendingCheckpointSaved = false;
+        var oldNextDnsRemovalFinished = false;
         OneClickProgressText = "適用の準備をしています";
         BeginBusyOperation();
         try
@@ -568,17 +694,23 @@ public partial class DnsSettingsViewModel : ObservableObject
                 var previousRestart = _settingsService.Current.DnsHealthVerificationRequiresRestart;
                 var previousBoot = _settingsService.Current.DnsHealthPendingBootFingerprint;
                 var previousPresetId = _settingsService.Current.LastSelectedPresetId;
-                _settingsService.Current.DnsHealthVerificationPending = true;
-                _settingsService.Current.DnsHealthVerificationRequiresRestart = true;
-                _settingsService.Current.DnsHealthPendingBootFingerprint = dnsBaseline.BootFingerprint;
+                var previousOneClickId = _settingsService.Current.OneClickDnsPresetId;
+                var previousWithoutDns = _settingsService.Current.DnsHealthPendingWithoutDns;
+                SetDnsHealthPending(true, true, dnsBaseline.BootFingerprint);
                 // 途中終了後も、今回意図した DNS のイベントを対象に再確認できるよう同時保存する。
-                _settingsService.Current.LastSelectedPresetId = DnsPresetCatalog.CloudflareStandard.Id;
+                // 「設定なし」は DNS を設定しないので、DNS タブで選んでいたプリセットは変えない。
+                if (!clearDns)
+                    _settingsService.Current.LastSelectedPresetId = oneClickPreset.Id;
+                _settingsService.Current.OneClickDnsPresetId = oneClickPreset.Id;
+                _settingsService.Current.DnsHealthPendingWithoutDns = clearDns;
+                RememberNextDnsId(oneClickPreset);
                 if (!await TrySaveSelectionAsync())
                 {
-                    _settingsService.Current.DnsHealthVerificationPending = previousPending;
-                    _settingsService.Current.DnsHealthVerificationRequiresRestart = previousRestart;
-                    _settingsService.Current.DnsHealthPendingBootFingerprint = previousBoot;
+                    SetDnsHealthPending(previousPending, previousRestart, previousBoot);
                     _settingsService.Current.LastSelectedPresetId = previousPresetId;
+                    _settingsService.Current.OneClickDnsPresetId = previousOneClickId;
+                    _settingsService.Current.NextDnsId = previousNextDnsId;
+                    _settingsService.Current.DnsHealthPendingWithoutDns = previousWithoutDns;
                     CommandExecuted?.Invoke(this, dnsBaseline.Result);
                     StatusText = "DNS 再確認待ちを保存できないため、ネットワーク設定変更を開始しませんでした。次回起動時の自動確認は保証できません。";
                     return;
@@ -602,18 +734,22 @@ public partial class DnsSettingsViewModel : ObservableObject
             // RefreshDohStateAsync より後に完了することがあり、UseDoh の表示が古い状態で上書きされる
             // レースになっていた (2026-07-06 /rere レビューで発見)。必要な通知はここで明示的に行い、
             // RefreshDohStateAsync はこのメソッド内で最後に一度だけ (await 済みで) 呼ぶ。
+            // 「設定なし」では DNS タブの選択プリセットも DoH 状態も変えない (自動取得へ戻すだけ)。
+            if (!clearDns)
+            {
 #pragma warning disable MVVMTK0034 // 上記の理由で意図的にセッターを経由せず、通知は次行以降で明示的に行う
-            selectedPreset = DnsPresetCatalog.CloudflareStandard;
+                selectedPreset = oneClickChoice;
 #pragma warning restore MVVMTK0034
-            OnPropertyChanged(nameof(SelectedPreset));
-            NotifySelectedPresetDependentPropertiesChanged();
-            // DoT は DoH と比べて速度上のメリットが無いため (下の解説キャプション参照) ここでは触れないが、
-            // 前のプリセットのチェック状態を持ち越さないよう明示的にリセットする (OnSelectedPresetChanged と同じ扱い)。
-            UseDot = false;
-            PingStatusText = string.Empty;
+                OnPropertyChanged(nameof(SelectedPreset));
+                NotifySelectedPresetDependentPropertiesChanged();
+                // DoT は DoH と比べて速度上のメリットが無いため (下の解説キャプション参照) ここでは触れないが、
+                // 前のプリセットのチェック状態を持ち越さないよう明示的にリセットする (OnSelectedPresetChanged と同じ扱い)。
+                UseDot = false;
+                PingStatusText = string.Empty;
+            }
 
-            var preset = DnsPresetCatalog.CloudflareStandard;
-            var servers = preset.Servers;
+            var preset = oneClickPreset;
+            var servers = clearDns ? DnsServerSet.Empty : preset.Servers;
             NetworkAdapterNameCleanupResult? adapterNameCleanupResult = null;
             var oneClickMaintenanceCommands = _maintenanceService?.GetAvailableCommands()
                 .Where(c => c.IncludeInOneClickOptimization).ToArray() ?? [];
@@ -676,12 +812,18 @@ public partial class DnsSettingsViewModel : ObservableObject
                 results.AddRange(await _dhcpLeaseService.ReacquireAsync(adapter.Id));
             }
 
-            OneClickProgressText = "DNS・DoH を設定しています";
+            OneClickProgressText = clearDns ? "DNS を自動取得に戻しています" : "DNS・DoH を設定しています";
             EnsureCommandsFinished(results);
-            results.AddRange(await _dnsService.ApplyAsync(adapter.Id, servers));
+            results.AddRange(clearDns
+                ? await _dnsService.ResetToAutomaticAsync(adapter.Id)
+                : await _dnsService.ApplyAsync(adapter.Id, servers));
 
             EnsureCommandsFinished(results);
-            if (IsDohAvailable)
+            await RemoveOldNextDnsEncryptionAsync(oneClickPreset, previousNextDnsId, results);
+            EnsureCommandsFinished(results);
+            oldNextDnsRemovalFinished = true;
+
+            if (!clearDns && IsDohAvailable)
             {
                 var dohResults = await _dohService!.EnableAsync(servers, preset.DohTemplate!);
                 results.AddRange(dohResults);
@@ -836,7 +978,7 @@ public partial class DnsSettingsViewModel : ObservableObject
             {
                 OneClickProgressText = "DNS Client のキャッシュを再構築し、動作を確認しています";
                 dnsHealthReport = await _dnsClientRepairService.RepairAndVerifyAsync(
-                    servers, dnsBaseline!, IsDohAvailable);
+                    servers, dnsBaseline!, !clearDns && IsDohAvailable);
                 results.Add(dnsHealthReport.Result);
                 _settingsService.Current.DnsHealthVerificationPending = !dnsHealthReport.Result.Success
                     || dnsHealthReport.Result.RequiresOperationAbort || dnsHealthReport.Status != DnsClientVerificationStatus.Verified;
@@ -855,21 +997,22 @@ public partial class DnsSettingsViewModel : ObservableObject
                 { WasRenamed: true, TargetName: not null }
                 ? adapterNameCleanupResult.TargetName
                 : adapter.Id;
-            _settingsService.Current.LastSelectedPresetId = preset.Id;
+            if (!clearDns)
+                _settingsService.Current.LastSelectedPresetId = preset.Id;
+            _settingsService.Current.OneClickDnsPresetId = oneClickPreset.Id;
+            RememberNextDnsId(oneClickPreset);
             OneClickProgressText = "結果を保存・確認しています";
             var settingsSaved = await TrySaveSelectionAsync();
             if (!settingsSaved && _dnsClientRepairService is not null)
             {
-                _settingsService.Current.DnsHealthVerificationPending = true;
-                _settingsService.Current.DnsHealthVerificationRequiresRestart = true;
-                _settingsService.Current.DnsHealthPendingBootFingerprint = dnsBaseline?.BootFingerprint;
+                SetDnsHealthPending(true, true, dnsBaseline?.BootFingerprint);
             }
 
             var allSucceeded = results.All(r => r.Success)
                                && (adapterNameCleanupResult?.Success ?? true);
 
             await LoadAdaptersCoreAsync();
-            await RefreshDohStateAsync(servers);
+            await RefreshDohStateAsync(clearDns ? Resolve(SelectedPreset).Servers : servers);
 
             if (allSucceeded)
             {
@@ -939,9 +1082,10 @@ public partial class DnsSettingsViewModel : ObservableObject
             LoggerBootstrap.Log.Error("おまかせ高速化設定に失敗しました", ex);
             if (_dnsClientRepairService is not null && dnsPendingCheckpointSaved)
             {
-                _settingsService.Current.DnsHealthVerificationPending = true;
-                _settingsService.Current.DnsHealthVerificationRequiresRestart = true;
-                _settingsService.Current.DnsHealthPendingBootFingerprint = dnsBaseline?.BootFingerprint;
+                SetDnsHealthPending(true, true, dnsBaseline?.BootFingerprint);
+                // 旧登録の解除が終わる前の失敗では以前の ID を残し、次回も旧 ID の暗号化登録を解除対象にする。
+                if (!oldNextDnsRemovalFinished)
+                    _settingsService.Current.NextDnsId = previousNextDnsId;
                 var pendingSaved = await TrySaveSelectionAsync();
                 StatusText += pendingSaved ? " DNS の動作確認は未完了です。PC 再起動後のアプリ起動時に再確認します。"
                     : " DNS 再確認待ちを保存できず、次回起動時の自動確認は保証できません。";
@@ -971,7 +1115,7 @@ public partial class DnsSettingsViewModel : ObservableObject
         try
         {
             using var lease = await _networkMutationGate.EnterAsync();
-            var preset = SelectedPreset;
+            var preset = Resolve(SelectedPreset);
             DnsClientBootFingerprint? confirmedBoot = null;
             if (_settingsService.Current.DnsHealthVerificationRequiresRestart)
             {
@@ -995,8 +1139,10 @@ public partial class DnsSettingsViewModel : ObservableObject
                 StatusText = "起動指紋が再確認中に変化したため DNS 動作確認を実行せず、確認待ちを維持します。";
                 return;
             }
+            var withoutDns = _settingsService.Current.DnsHealthPendingWithoutDns;
             var report = await _dnsClientRepairService.RepairAndVerifyAsync(
-                preset.Servers, baseline, preset.DohTemplate is not null && _dohService is not null);
+                withoutDns ? DnsServerSet.Empty : preset.Servers, baseline,
+                !withoutDns && preset.DohTemplate is not null && _dohService is not null);
             CommandExecuted?.Invoke(this, report.Result);
             if (!report.Result.Success || report.Result.RequiresOperationAbort || report.Status != DnsClientVerificationStatus.Verified)
             {
@@ -1007,18 +1153,14 @@ public partial class DnsSettingsViewModel : ObservableObject
 
             var previousRestart = _settingsService.Current.DnsHealthVerificationRequiresRestart;
             var previousBoot = _settingsService.Current.DnsHealthPendingBootFingerprint;
-            _settingsService.Current.DnsHealthVerificationPending = false;
-            _settingsService.Current.DnsHealthVerificationRequiresRestart = false;
-            _settingsService.Current.DnsHealthPendingBootFingerprint = null;
+            SetDnsHealthPending(false, false, null);
             if (await TrySaveSelectionAsync())
             {
                 StatusText = "DNS の現在状態を確認し、確認待ちを解除しました。";
             }
             else
             {
-                _settingsService.Current.DnsHealthVerificationPending = true;
-                _settingsService.Current.DnsHealthVerificationRequiresRestart = previousRestart;
-                _settingsService.Current.DnsHealthPendingBootFingerprint = previousBoot;
+                SetDnsHealthPending(true, previousRestart, previousBoot);
                 StatusText = "DNS の現在状態は確認できましたが、確認待ちの解除を保存できませんでした。次回起動時の自動確認は保証できません。ログを確認してください。";
             }
         }
@@ -1033,6 +1175,14 @@ public partial class DnsSettingsViewModel : ObservableObject
         {
             EndBusyOperation();
         }
+    }
+
+    /// <summary>DNS 動作確認待ちの 3 項目をまとめて設定する。保存は呼び出し側が行う。</summary>
+    private void SetDnsHealthPending(bool pending, bool requiresRestart, DnsClientBootFingerprint? bootFingerprint)
+    {
+        _settingsService.Current.DnsHealthVerificationPending = pending;
+        _settingsService.Current.DnsHealthVerificationRequiresRestart = requiresRestart;
+        _settingsService.Current.DnsHealthPendingBootFingerprint = bootFingerprint;
     }
 
     private async Task<bool> TrySaveSelectionAsync()
@@ -1064,7 +1214,7 @@ public partial class DnsSettingsViewModel : ObservableObject
 
         try
         {
-            var status = await _dohService!.GetStatusAsync(servers, SelectedPreset.DohTemplate!);
+            var status = await _dohService!.GetStatusAsync(servers, Resolve(SelectedPreset).DohTemplate!);
             if (requestVersion == Volatile.Read(ref _dohStateRequestVersion))
             {
                 DohStateText = FormatDohStatus(status);
@@ -1247,7 +1397,7 @@ public partial class DnsSettingsViewModel : ObservableObject
                 NullIfEmpty(CustomIpv4Secondary),
                 NullIfEmpty(CustomIpv6Primary),
                 NullIfEmpty(CustomIpv6Secondary))
-            : SelectedPreset.Servers;
+            : Resolve(SelectedPreset).Servers;
 
     private static string? NullIfEmpty(string value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

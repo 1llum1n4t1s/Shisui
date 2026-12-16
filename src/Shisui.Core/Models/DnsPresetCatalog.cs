@@ -1,3 +1,5 @@
+using System.Net;
+
 namespace Shisui.Core.Models;
 
 /// <summary>
@@ -55,17 +57,51 @@ public static class DnsPresetCatalog
         DotHost: "dns.quad9.net");
 
     /// <summary>
-    /// NextDNS の「Linked IP」構成。IP アドレス自体は全ユーザー共通の固定値で、フィルタリング内容は
-    /// NextDNS 側ダッシュボードで別途「現在の IP をこの設定にリンク」する必要がある (アカウント別の
-    /// 設定 ID を DNS サーバー IP に埋め込む方式ではないため)。DoH/DoT はアカウント別サブドメインが
-    /// 必要になり固定値で表現できないため非対応 (null)。
-    /// https://help.nextdns.io (dns.nextdns.io IP addresses / Linked IP) で確認済み。
+    /// NextDNS。この固定値は設定 ID を指定しない「Linked IP」構成で、フィルタリング内容は NextDNS 側の
+    /// ダッシュボードで「現在の IP をこの設定にリンク」して決まる。設定 ID を指定した構成は
+    /// <see cref="Resolve"/> が組み立てる (一覧の選択状態と保存 Id はこのプリセットのまま)。
     /// </summary>
     public static readonly DnsProviderPreset NextDns = new(
         "nextdns",
-        "NextDNS (Linked IP)",
-        "NextDNS 側で現在の IP を設定にリンクしてください。未リンクではフィルターなし",
+        "NextDNS",
+        "設定 ID を指定するか、空欄なら NextDNS 側で現在の IP をリンクしてください",
         new DnsServerSet("45.90.28.0", "45.90.30.0", "2a07:a8c0::", "2a07:a8c1::"));
+
+    /// <summary>NextDNS の DoH テンプレートの共通部分。</summary>
+    public const string NextDnsDohPrefix = "https://dns.nextdns.io/";
+
+    /// <summary>
+    /// NextDNS の設定 ID (16 進 6 文字) を小文字にそろえる。空欄は指定なし (<paramref name="id"/> が null) で
+    /// true、形式が違えば false。ホスト名・URL・コマンドへ埋め込むため、他の文字は受け付けない。
+    /// </summary>
+    public static bool TryNormalizeNextDnsId(string? input, out string? id)
+    {
+        var trimmed = input?.Trim() ?? string.Empty;
+        id = trimmed.Length == 6 && trimmed.All(char.IsAsciiHexDigit) ? trimmed.ToLowerInvariant() : null;
+        return id is not null || trimmed.Length == 0;
+    }
+
+    /// <summary>
+    /// 実際に適用する内容へ置き換える。NextDNS に有効な設定 ID がある場合だけ、ID を含む DoH / DoT と
+    /// IPv6 アドレス (ID の先頭 2 文字:残り 4 文字) にする。IPv4 は ID を含まない共通アドレス。
+    /// </summary>
+    public static DnsProviderPreset Resolve(DnsProviderPreset preset, string? nextDnsId)
+    {
+        if (preset.Id != NextDns.Id || !TryNormalizeNextDnsId(nextDnsId, out var id) || id is null)
+            return preset;
+
+        var suffix = $"{id[..2]}:{id[2..]}";
+        return preset with
+        {
+            Servers = preset.Servers with
+            {
+                Ipv6Primary = IPAddress.Parse("2a07:a8c0::" + suffix).ToString(),
+                Ipv6Secondary = IPAddress.Parse("2a07:a8c1::" + suffix).ToString(),
+            },
+            DohTemplate = NextDnsDohPrefix + id,
+            DotHost = id + ".dns.nextdns.io",
+        };
+    }
 
     /// <summary>
     /// カスタム入力を表すプレースホルダープリセット (Servers は空)。
@@ -76,6 +112,28 @@ public static class DnsPresetCatalog
         "カスタム",
         "任意の IPv4 / IPv6 DNS を指定",
         DnsServerSet.Empty);
+
+    /// <summary>
+    /// 「おまかせ高速化設定」専用の「設定なし」。DNS を自動取得 (DHCP) へ戻し、手動で設定済みの DNS を解除する。
+    /// DNS タブの一覧 (<see cref="BuiltIn"/>) には含めない (Servers は空)。
+    /// </summary>
+    public static readonly DnsProviderPreset None = new(
+        "none",
+        "設定なし (自動取得に戻す)",
+        "DNS を自動取得 (DHCP) に戻し、手動設定を解除します",
+        DnsServerSet.Empty);
+
+    /// <summary>「おまかせ高速化設定」で事前に選べる DNS。「設定なし」と、カスタムを除く組み込みプリセット。</summary>
+    public static IReadOnlyList<DnsProviderPreset> OneClickOptions { get; } =
+    [
+        None,
+        CloudflareStandard,
+        CloudflareMalwareBlock,
+        CloudflareMalwareAdultBlock,
+        GooglePublicDns,
+        Quad9,
+        NextDns,
+    ];
 
     public static IReadOnlyList<DnsProviderPreset> BuiltIn { get; } =
     [

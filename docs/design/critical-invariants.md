@@ -24,7 +24,9 @@
 - builder、catalog、parser は OS を呼ばない純粋処理です。OS アクセスは service、executor、専用のネイティブ API 実装の責務です。
 - `INetworkMutationGate` は非再入です。複合操作は外側で一度だけ取得し、内側から再取得しません。
 - 公式 DNS プリセットの IP、DoH template、DoT host は一体の契約です。特に Cloudflare のフィルタ段階ごとの
-  hostname を標準 hostname へ置き換えません。NextDNS とカスタム設定には固定の暗号化 DNS endpoint を与えません。
+  hostname を標準 hostname へ置き換えません。カスタム設定と、設定 ID を指定しない NextDNS には暗号化 DNS endpoint を与えません。NextDNS の設定 ID は
+  16 進 6 文字だけを受け付け、DoH template・DoT host・IPv6 を同じ ID から組み立てます。ID を外して適用するときは、
+  共通 IPv4 に残る旧 ID の登録を解除します。
 - DoH のチェック状態は OS の実状態から復元します。DoT はロケール非依存に状態取得できる API がないため、
   保存状態を実状態として表示せず、操作時だけ有効化・無効化します。
 - DoH は対象 IP の登録を一括取得し、欠落だけを追加、不整合なテンプレート・自動昇格だけを修復します。既存の UDP fallback 禁止は維持します。正しい登録は再設定しません。グローバル有効化の終了値と、対象の期待 HTTPS テンプレート・型付き bool・fallback の読み戻しを確認し、成功しない設定を表示上だけ有効にしません。登録値確認と実際の TLS 通信成功は区別します。

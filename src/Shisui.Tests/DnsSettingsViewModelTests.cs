@@ -5,6 +5,7 @@ using Shisui.Core.Models;
 using Shisui.Core.Services;
 using Shisui.Core.Services.Windows;
 using Shisui.UI.ViewModels;
+using static Shisui.Tests.AsyncTestHelper;
 
 namespace Shisui.Tests;
 
@@ -89,6 +90,196 @@ public sealed class DnsSettingsViewModelTests
     }
 
     [TestMethod]
+    public async Task QuickOptimization_SelectedProvider_AppliesItAndRemembersChoice()
+    {
+        DnsServerSet? applied = null;
+        var dnsService = new FakeDnsConfigurationService
+        {
+            ApplyHandler = (_, servers) =>
+            {
+                applied = servers;
+                return Task.FromResult<IReadOnlyList<CommandExecutionResult>>([new(true, "apply", 0, string.Empty, string.Empty)]);
+            },
+        };
+        var settings = new FakeSettingsService();
+        using var gate = new NetworkMutationGate();
+        var viewModel = CreateViewModel(dnsService, gate, settings);
+        viewModel.SelectedOneClickPreset = DnsPresetCatalog.GooglePublicDns;
+        StringAssert.Contains(viewModel.OneClickOptimizeDescription, "DNS：Google Public DNS");
+
+        await new AutoOptimizationViewModel(viewModel, gate).RunQuickOptimizationCommand.ExecuteAsync(null);
+
+        Assert.AreEqual(DnsPresetCatalog.GooglePublicDns.Servers, applied);
+        Assert.AreEqual(0, dnsService.ResetCallCount);
+        Assert.AreEqual(DnsPresetCatalog.GooglePublicDns, viewModel.SelectedPreset);
+        Assert.AreEqual(DnsPresetCatalog.GooglePublicDns.Id, settings.Current.LastSelectedPresetId);
+        Assert.AreEqual(DnsPresetCatalog.GooglePublicDns.Id, settings.Current.OneClickDnsPresetId);
+    }
+
+    [TestMethod]
+    public async Task QuickOptimization_NoDnsSelected_ResetsToAutomaticAndKeepsDnsTabPreset()
+    {
+        var dnsService = new FakeDnsConfigurationService();
+        var settings = new FakeSettingsService { Current = { LastSelectedPresetId = DnsPresetCatalog.Quad9.Id } };
+        using var gate = new NetworkMutationGate();
+        var viewModel = CreateViewModel(dnsService, gate, settings);
+        viewModel.SelectedOneClickPreset = DnsPresetCatalog.None;
+        StringAssert.Contains(viewModel.OneClickOptimizeDescription, "自動取得（DHCP）に戻す");
+        Assert.DoesNotContain("DoH：ON", viewModel.OneClickOptimizeDescription);
+
+        await new AutoOptimizationViewModel(viewModel, gate).RunQuickOptimizationCommand.ExecuteAsync(null);
+
+        Assert.AreEqual(1, dnsService.ResetCallCount);
+        Assert.AreEqual(0, dnsService.ApplyCallCount);
+        Assert.AreEqual(DnsPresetCatalog.Quad9, viewModel.SelectedPreset);
+        Assert.AreEqual(DnsPresetCatalog.Quad9.Id, settings.Current.LastSelectedPresetId);
+        Assert.AreEqual(DnsPresetCatalog.None.Id, settings.Current.OneClickDnsPresetId);
+    }
+
+    [TestMethod]
+    public void OneClickProvider_RestoresSavedChoice_AndFallsBackToCloudflareForUnknownId()
+    {
+        using var gate = new NetworkMutationGate();
+        var saved = new FakeSettingsService { Current = { OneClickDnsPresetId = DnsPresetCatalog.NextDns.Id } };
+        Assert.AreEqual(DnsPresetCatalog.NextDns,
+            CreateViewModel(new FakeDnsConfigurationService(), gate, saved).SelectedOneClickPreset);
+
+        var unknown = new FakeSettingsService { Current = { OneClickDnsPresetId = "custom" } };
+        Assert.AreEqual(DnsPresetCatalog.CloudflareStandard,
+            CreateViewModel(new FakeDnsConfigurationService(), gate, unknown).SelectedOneClickPreset);
+    }
+
+    [TestMethod]
+    [DataRow(true)]
+    [DataRow(false)]
+    public async Task ApplyNextDnsWithoutId_RemovesNextDnsDohEveryTime(bool removeSucceeds)
+    {
+        var doh = new RecordingDohService { RemoveSucceeds = removeSucceeds };
+        var settings = new FakeSettingsService { Current = { NextDnsId = "a1b2c3" } };
+        using var gate = new NetworkMutationGate();
+        var viewModel = CreateViewModel(new FakeDnsConfigurationService(), gate, settings, dohService: doh);
+        viewModel.SelectedPreset = DnsPresetCatalog.NextDns;
+        viewModel.NextDnsId = string.Empty;
+
+        await viewModel.ApplyCommand.ExecuteAsync(null);
+        await viewModel.ApplyCommand.ExecuteAsync(null);
+
+        // 失敗後も同じ操作で再試行でき、解除の要否を保存値に頼らない。
+        CollectionAssert.AreEqual(new[] { DnsPresetCatalog.NextDnsDohPrefix, DnsPresetCatalog.NextDnsDohPrefix }, doh.Removed);
+        Assert.IsNull(settings.Current.NextDnsId);
+        Assert.AreEqual(removeSucceeds, !viewModel.StatusText.Contains("失敗"));
+    }
+
+    [TestMethod]
+    public async Task ApplyNextDnsWithId_SendsProfileAddressesAndTemplate()
+    {
+        DnsServerSet? applied = null;
+        var dns = new FakeDnsConfigurationService
+        {
+            ApplyHandler = (_, servers) =>
+            {
+                applied = servers;
+                return Task.FromResult<IReadOnlyList<CommandExecutionResult>>([new(true, "apply", 0, string.Empty, string.Empty)]);
+            },
+        };
+        var doh = new RecordingDohService();
+        var settings = new FakeSettingsService();
+        using var gate = new NetworkMutationGate();
+        var viewModel = CreateViewModel(dns, gate, settings, dohService: doh);
+        viewModel.SelectedPreset = DnsPresetCatalog.NextDns;
+        viewModel.NextDnsId = "A1B2C3";
+        viewModel.UseDoh = true;
+
+        await viewModel.ApplyCommand.ExecuteAsync(null);
+
+        Assert.AreEqual("2a07:a8c0::a1:b2c3", applied?.Ipv6Primary);
+        CollectionAssert.AreEqual(new[] { "https://dns.nextdns.io/a1b2c3" }, doh.Enabled);
+        Assert.IsEmpty(doh.Removed);
+        Assert.AreEqual("a1b2c3", settings.Current.NextDnsId);
+    }
+
+    [TestMethod]
+    public async Task QuickOptimization_InvalidNextDnsId_ChangesNothing()
+    {
+        var dns = new FakeDnsConfigurationService();
+        var settings = new FakeSettingsService();
+        using var gate = new NetworkMutationGate();
+        var viewModel = CreateViewModel(dns, gate, settings);
+        viewModel.SelectedOneClickPreset = DnsPresetCatalog.NextDns;
+        viewModel.NextDnsId = "a1b2";
+
+        await new AutoOptimizationViewModel(viewModel, gate).RunQuickOptimizationCommand.ExecuteAsync(null);
+
+        Assert.AreEqual(0, dns.ApplyCallCount + dns.ResetCallCount);
+        Assert.IsFalse(settings.SaveCalled);
+        StringAssert.Contains(viewModel.StatusText, "6 文字");
+    }
+
+    [TestMethod]
+    public async Task QuickOptimization_CheckpointSaveFails_RestoresDnsChoices()
+    {
+        var dns = new FakeDnsConfigurationService();
+        var settings = new FakeSettingsService { FailSave = true };
+        using var gate = new NetworkMutationGate();
+        var viewModel = CreateViewModel(dns, gate, settings, dnsClientRepairService: new FakeDnsClientRepairService());
+        viewModel.SelectedOneClickPreset = DnsPresetCatalog.NextDns;
+        viewModel.NextDnsId = "a1b2c3";
+
+        await new AutoOptimizationViewModel(viewModel, gate).RunQuickOptimizationCommand.ExecuteAsync(null);
+
+        Assert.AreEqual(0, dns.ApplyCallCount);
+        Assert.IsNull(settings.Current.NextDnsId);
+        Assert.IsNull(settings.Current.OneClickDnsPresetId);
+        Assert.IsNull(settings.Current.LastSelectedPresetId);
+    }
+
+    [TestMethod]
+    [DataRow(true, "a1b2c3")] // 旧登録の解除前に失敗: 以前の ID を残す
+    [DataRow(false, "d4e5f6")] // 解除完了後に失敗: 新しい ID のまま
+    public async Task QuickOptimization_FailsAfterCheckpoint_SavesPreviousNextDnsIdUntilOldRemovalFinishes(
+        bool failBeforeRemoval, string expectedSavedId)
+    {
+        var dns = new FakeDnsConfigurationService
+        {
+            ApplyHandler = (_, _) => failBeforeRemoval
+                ? throw new InvalidOperationException("apply failed")
+                : Task.FromResult<IReadOnlyList<CommandExecutionResult>>([new(true, "apply", 0, string.Empty, string.Empty)]),
+        };
+        var settings = new FakeSettingsService { Current = { NextDnsId = "a1b2c3" } };
+        using var gate = new NetworkMutationGate();
+        var viewModel = CreateViewModel(dns, gate, settings, dnsClientRepairService: new FakeDnsClientRepairService
+        {
+            VerifyError = failBeforeRemoval ? null : new InvalidOperationException("verify failed"),
+        });
+        viewModel.SelectedOneClickPreset = DnsPresetCatalog.NextDns;
+        viewModel.NextDnsId = "d4e5f6";
+
+        await new AutoOptimizationViewModel(viewModel, gate).RunQuickOptimizationCommand.ExecuteAsync(null);
+
+        StringAssert.Contains(viewModel.StatusText, "おまかせ高速化設定に失敗しました");
+        Assert.AreEqual(expectedSavedId, settings.SavedNextDnsId);
+    }
+
+    [TestMethod]
+    public async Task QuickOptimization_NoDnsSelected_RestartCheckTargetsNoServer()
+    {
+        var repair = new FakeDnsClientRepairService { Status = DnsClientVerificationStatus.Failed };
+        var settings = new FakeSettingsService();
+        using var gate = new NetworkMutationGate();
+        var viewModel = CreateViewModel(new FakeDnsConfigurationService(), gate, settings, dnsClientRepairService: repair);
+        viewModel.SelectedOneClickPreset = DnsPresetCatalog.None;
+        await new AutoOptimizationViewModel(viewModel, gate).RunQuickOptimizationCommand.ExecuteAsync(null);
+        Assert.IsTrue(settings.Current.DnsHealthPendingWithoutDns);
+
+        var restarted = new FakeDnsClientRepairService { Status = DnsClientVerificationStatus.Verified };
+        _ = CreateViewModel(new FakeDnsConfigurationService(), gate, settings, dohService: new RecordingDohService(),
+            dnsClientRepairService: restarted);
+        await restarted.Checked.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        CollectionAssert.AreEqual(new[] { (DnsServerSet.Empty, false) }, restarted.Checks);
+    }
+
+    [TestMethod]
     public async Task QuickOptimization_ResetsTcpBeforeEnablingBbr2()
     {
         var tcpTuningService = new RecordingTcpTuningService();
@@ -145,7 +336,6 @@ public sealed class DnsSettingsViewModelTests
 
         await optimizationViewModel.RunQuickOptimizationCommand.ExecuteAsync(null);
 
-        Assert.AreEqual(expectAckCall, tcpTuningService.AckCalls.Count == 1);
         Assert.AreEqual(expectAckCall ? 1 : 0, tcpTuningService.AckCalls.Count);
     }
 
@@ -291,7 +481,8 @@ public sealed class DnsSettingsViewModelTests
         var dohService = new ControllableDohService();
         using var gate = new NetworkMutationGate();
         var viewModel = CreateViewModel(new FakeDnsConfigurationService(), gate, dohService: dohService);
-        var google = new TaskCompletionSource<DohStatus>(TaskCreationOptions.RunContinuationsAsynchronously);
+        // 古い結果側は継続を同期実行し、SetResult が戻る時点で破棄の判定まで終わらせる。
+        var google = new TaskCompletionSource<DohStatus>();
         var quad9 = new TaskCompletionSource<DohStatus>(TaskCreationOptions.RunContinuationsAsynchronously);
         dohService.StatusHandler = servers => servers.Ipv4Primary switch
         {
@@ -302,15 +493,14 @@ public sealed class DnsSettingsViewModelTests
 
         viewModel.SelectedPreset = DnsPresetCatalog.GooglePublicDns;
         viewModel.SelectedPreset = DnsPresetCatalog.Quad9;
-        quad9.SetResult(DohStatus.Disabled);
-        await WaitUntilAsync(() => viewModel.DohStateText == "🔴 無効");
+        // 切替前の表示 (無効) と区別できる値にして、最新側の反映を確実に待つ。
+        quad9.SetResult(DohStatus.Partial);
+        await WaitUntilAsync(() => viewModel.DohStateText == "🟡 一部のみ有効");
 
         google.SetResult(DohStatus.Enabled);
-        await Task.Yield();
-        await Task.Yield();
 
         Assert.IsFalse(viewModel.UseDoh);
-        Assert.AreEqual("🔴 無効", viewModel.DohStateText);
+        Assert.AreEqual("🟡 一部のみ有効", viewModel.DohStateText);
     }
 
     [TestMethod]
@@ -323,7 +513,7 @@ public sealed class DnsSettingsViewModelTests
             gate,
             adapterService: adapterService);
         var ethernet = new TaskCompletionSource<NetworkAdapterDetails?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var wifi = new TaskCompletionSource<NetworkAdapterDetails?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var wifi = new TaskCompletionSource<NetworkAdapterDetails?>();
         adapterService.DetailsHandler = id => id == Adapter.Id ? ethernet.Task : wifi.Task;
 
         viewModel.SelectedAdapter = Adapter2;
@@ -332,8 +522,6 @@ public sealed class DnsSettingsViewModelTests
         await WaitUntilAsync(() => viewModel.AdapterDetails?.Id == Adapter.Id);
 
         wifi.SetResult(new(Adapter2.Id, "BB-BB-BB-BB-BB-BB", "1 Gbps", null, true));
-        await Task.Yield();
-        await Task.Yield();
 
         Assert.AreEqual(Adapter.Id, viewModel.AdapterDetails?.Id);
     }
@@ -421,7 +609,8 @@ public sealed class DnsSettingsViewModelTests
         IDohConfigurationService? dohService = null,
         IUplinkLimitService? uplinkLimitService = null,
         IGamingNetworkProfileService? gamingNetworkProfileService = null,
-        IDwmResetService? dwmResetService = null) =>
+        IDwmResetService? dwmResetService = null,
+        IDnsClientRepairService? dnsClientRepairService = null) =>
         new(
             adapterService ?? new FakeNetworkAdapterService(),
             dnsService,
@@ -435,7 +624,8 @@ public sealed class DnsSettingsViewModelTests
             adapterNameService: adapterNameService,
             gamingNetworkProfileService: gamingNetworkProfileService,
             uplinkLimitService: uplinkLimitService,
-            dwmResetService: dwmResetService);
+            dwmResetService: dwmResetService,
+            dnsClientRepairService: dnsClientRepairService);
 
     private sealed class FakeDwmResetService(bool success, List<string> order) : IDwmResetService
     {
@@ -502,9 +692,15 @@ public sealed class DnsSettingsViewModelTests
                 [new(true, "netsh apply", 0, string.Empty, string.Empty)]);
         }
 
+        public int ResetCallCount { get; private set; }
+
         public Task<IReadOnlyList<CommandExecutionResult>> ResetToAutomaticAsync(
             string adapterId,
-            CancellationToken ct = default) => Task.FromResult(ResetResults);
+            CancellationToken ct = default)
+        {
+            ResetCallCount++;
+            return Task.FromResult(ResetResults);
+        }
     }
 
     private sealed class FakeDnsCacheService : IDnsCacheService
@@ -517,11 +713,41 @@ public sealed class DnsSettingsViewModelTests
     {
         public AppSettings Current { get; } = new();
         public bool SaveCalled { get; private set; }
+        public bool FailSave { get; init; }
+        public string? SavedNextDnsId { get; private set; }
 
         public Task SaveAsync(CancellationToken ct = default)
         {
             SaveCalled = true;
-            return Task.CompletedTask;
+            SavedNextDnsId = Current.NextDnsId;
+            return FailSave ? Task.FromException(new IOException("save failed")) : Task.CompletedTask;
+        }
+    }
+
+    private sealed class FakeDnsClientRepairService : IDnsClientRepairService
+    {
+        private static readonly CommandExecutionResult Ok = new(true, "dns-check", 0, string.Empty, string.Empty);
+        private static readonly string Hash = new('a', 64);
+
+        public DnsClientVerificationStatus Status { get; init; } = DnsClientVerificationStatus.Verified;
+        public Exception? VerifyError { get; init; }
+        public List<(DnsServerSet, bool)> Checks { get; } = [];
+        public TaskCompletionSource Checked { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public Task<DnsClientRepairBaseline> CaptureBaselineAsync(CancellationToken ct = default) =>
+            Task.FromResult(new DnsClientRepairBaseline(Ok, 1, Hash) { BootFingerprint = new(1, Hash, 2, Hash) });
+
+        public Task<DnsClientBootObservation> CheckBootAsync(DnsClientBootFingerprint? previous, CancellationToken ct = default) =>
+            Task.FromResult(new DnsClientBootObservation(Ok, DnsClientBootState.ConfirmedNewBoot, new(1, Hash, 2, Hash)));
+
+        public Task<DnsClientRepairReport> RepairAndVerifyAsync(
+            DnsServerSet servers, DnsClientRepairBaseline baseline, bool inspectDohEvents, CancellationToken ct = default)
+        {
+            Checks.Add((servers, inspectDohEvents));
+            Checked.TrySetResult();
+            if (VerifyError is not null)
+                return Task.FromException<DnsClientRepairReport>(VerifyError);
+            return Task.FromResult(new DnsClientRepairReport(Ok, Status));
         }
     }
 
@@ -542,8 +768,37 @@ public sealed class DnsSettingsViewModelTests
             Task.FromException<NetworkAdapterNameCleanupResult>(new InvalidOperationException("cleanup failed"));
     }
 
+    private sealed class RecordingDohService : IDohConfigurationService
+    {
+        public bool RemoveSucceeds { get; init; } = true;
+        public List<string> Removed { get; } = [];
+        public List<string> Enabled { get; } = [];
+
+        public Task<DohStatus> GetStatusAsync(DnsServerSet servers, string expectedTemplate, CancellationToken ct = default) =>
+            Task.FromResult(DohStatus.Enabled);
+
+        public Task<IReadOnlyList<CommandExecutionResult>> EnableAsync(
+            DnsServerSet servers, string dohTemplate, CancellationToken ct = default)
+        {
+            Enabled.Add(dohTemplate);
+            return Task.FromResult<IReadOnlyList<CommandExecutionResult>>([new(true, "doh enable", 0, string.Empty, string.Empty)]);
+        }
+
+        public Task<IReadOnlyList<CommandExecutionResult>> DisableAsync(DnsServerSet servers, CancellationToken ct = default) =>
+            Task.FromResult<IReadOnlyList<CommandExecutionResult>>([]);
+
+        public Task<CommandExecutionResult> RemoveTemplatesAsync(DnsServerSet servers, string templatePrefix, CancellationToken ct = default)
+        {
+            Removed.Add(templatePrefix);
+            return Task.FromResult(new CommandExecutionResult(RemoveSucceeds, "doh remove", RemoveSucceeds ? 0 : 1, string.Empty, string.Empty));
+        }
+    }
+
     private sealed class ControllableDohService : IDohConfigurationService
     {
+        public Task<CommandExecutionResult> RemoveTemplatesAsync(DnsServerSet servers, string templatePrefix, CancellationToken ct = default) =>
+            throw new NotSupportedException();
+
         public Func<DnsServerSet, Task<DohStatus>> StatusHandler { get; set; } =
             _ => Task.FromResult(DohStatus.Disabled);
 
@@ -599,15 +854,6 @@ public sealed class DnsSettingsViewModelTests
         public Task<NetworkAdapterNameCleanupResult> CleanupAsync(
             string? currentName,
             CancellationToken ct = default) => Task.FromResult(result);
-    }
-
-    private static async Task WaitUntilAsync(Func<bool> condition)
-    {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        while (!condition())
-        {
-            await Task.Delay(10, timeout.Token);
-        }
     }
 
     private sealed class RecordingTcpTuningService : TcpTuningServiceTestStub

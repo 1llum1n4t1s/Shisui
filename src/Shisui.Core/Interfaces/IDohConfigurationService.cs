@@ -12,5 +12,11 @@ public interface IDohConfigurationService
 
     Task<IReadOnlyList<CommandExecutionResult>> DisableAsync(DnsServerSet servers, CancellationToken ct = default);
 
+    /// <summary>
+    /// 対象アドレスのうち、指定した接頭辞のテンプレートで登録されているものだけを削除して読み戻す (AutoUpgrade は問わない)。
+    /// 該当なしは成功。読み取り・削除・読み戻しのどれかを確認できなければ失敗を返す。
+    /// </summary>
+    Task<CommandExecutionResult> RemoveTemplatesAsync(DnsServerSet servers, string templatePrefix, CancellationToken ct = default);
+
     Task<DohStatus> GetStatusAsync(DnsServerSet servers, string expectedTemplate, CancellationToken ct = default);
 }

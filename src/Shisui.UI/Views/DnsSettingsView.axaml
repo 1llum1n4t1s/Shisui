@@ -1,7 +1,6 @@
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:vm="using:Shisui.UI.ViewModels"
-             xmlns:models="using:Shisui.Core.Models"
              xmlns:conv="using:Shisui.UI.Converters"
              xmlns:acv="using:Avalonia.Data.Converters"
              xmlns:primitives="using:Avalonia.Controls.Primitives"
@@ -58,15 +57,12 @@
                     IsEnabled="{Binding !IsBusy}"
                     HorizontalAlignment="Stretch">
             <ComboBox.ItemTemplate>
-              <DataTemplate DataType="models:DnsProviderPreset">
-                <StackPanel Spacing="1" Margin="0,2">
-                  <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
-                  <TextBlock Text="{Binding Description}" Classes="caption" />
-                </StackPanel>
-              </DataTemplate>
+              <StaticResource ResourceKey="DnsPresetItemTemplate" />
             </ComboBox.ItemTemplate>
           </ComboBox>
 
+          <ContentControl Content="{Binding}" ContentTemplate="{StaticResource NextDnsIdInputTemplate}"
+                          IsVisible="{Binding IsNextDnsSelected}" IsEnabled="{Binding !IsBusy}" />
           <StackPanel IsVisible="{Binding IsCustomPresetSelected}" Spacing="8" Margin="0,8,0,0">
             <StackPanel Orientation="Horizontal" Spacing="12">
               <StackPanel Width="220">

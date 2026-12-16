@@ -1,6 +1,7 @@
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:models="using:Shisui.Core.Models"
+             xmlns:vm="using:Shisui.UI.ViewModels"
              x:Class="Shisui.UI.App"
              RequestedThemeVariant="Default">
 
@@ -13,6 +14,22 @@
         <StackPanel Orientation="Horizontal" Spacing="6">
           <TextBlock Text="{Binding DisplayName}" />
           <TextBlock Text="(無効)" Classes="caption" IsVisible="{Binding !IsUp}" />
+        </StackPanel>
+      </DataTemplate>
+      <DataTemplate x:Key="DnsPresetItemTemplate" DataType="models:DnsProviderPreset">
+        <StackPanel Spacing="1" Margin="0,2">
+          <TextBlock Text="{Binding Name}" FontWeight="SemiBold" />
+          <TextBlock Text="{Binding Description}" Classes="caption" />
+        </StackPanel>
+      </DataTemplate>
+      <!--  表示条件と有効条件は、この部品を置く各画面の ContentControl 側で指定する  -->
+      <DataTemplate x:Key="NextDnsIdInputTemplate" DataType="vm:DnsSettingsViewModel">
+        <StackPanel Spacing="4">
+          <TextBlock Text="NextDNS 設定 ID (任意)" Classes="caption" />
+          <TextBox Text="{Binding NextDnsId}" AutomationProperties.Name="NextDNS 設定 ID" MaxLength="6"
+                   PlaceholderText="例: a1b2c3 (空欄は Linked IP)" Width="260" HorizontalAlignment="Left" />
+          <TextBlock Classes="caption" TextWrapping="Wrap"
+                     Text="ID は NextDNS の Setup 画面で確認できます。IPv4 では DoH / DoT が有効なときだけ ID が伝わります。" />
         </StackPanel>
       </DataTemplate>
     </ResourceDictionary>

@@ -14,7 +14,10 @@
     `IGhostAdapterService`, `INetworkAdapterNameService`, `INetworkDiagnosticsService`,
     `ILegacyNetworkDiagnosticsService`,
     `INetworkMutationGate`,
-    `ICommandExecutor`, `ISettingsService`.
+    `ICommandExecutor`, `ISettingsService`, `IDhcpLeaseService`, `IDnsClientRepairService`, `IDwmResetService`,
+    `IGamingNetworkProfileService`, `IIpStackResetService`, `IUplinkLimitService`, `IUplinkLoadProbe`,
+    `IUplinkMeasurementService`, `IWinHttpAutoProxyApi`, `IWinHttpCacheService`, `IWinsockCatalogApi`,
+    `IWinsockCatalogInspector`, `IWinsockResetService`.
   - `Models/` — `NetworkAdapterInfo`, `NetworkAdapterDetails` (MAC/link speed, read-only), `DnsServerSet`,
     `DnsProviderPreset` (has nullable `DohTemplate` / `DotHost`), `DnsPresetCatalog` (hardcoded official
     Cloudflare/Google/Quad9/NextDNS IPs + DoH/DoT hostnames), `DohStatus`, `TcpSettingsSnapshot` (includes
@@ -23,7 +26,7 @@
   - `Services/Windows/` — netsh/ipconfig/PowerShell-backed implementations. Command *building* (pure string
     formatting) is split from command *execution* (`ICommandExecutor`) so the exact command strings are
     unit-testable without touching the OS. See `WindowsDnsCommandBuilder`, `WindowsTcpCommandBuilder`,
-    `WindowsMaintenanceCommandCatalog`, and the `*CommandBuilder`/`*Parser` pairs for DoT/ping/traceroute/MTU/
+    `WindowsMaintenanceCommandCatalog`, and the `*CommandBuilder`/`*Parser` pairs for DoT/traceroute/MTU/
     adapter-details covered in the sections below.
   - `Services/MacOS/` — `networksetup`/`dscacheutil`/`ifconfig`-backed implementations. Read-only adapter and
     diagnostics commands use `ProcessCommandExecutor`; DNS mutation and cache flush use
@@ -105,11 +108,18 @@ Hardcoded official addresses + DoH/DoT hostnames — do not "correct" these with
 documentation. **The DoH/DoT hostname differs per Cloudflare filtering tier** (`security.` / `family.`
 subdomains, verified against developers.cloudflare.com): using the plain `cloudflare-dns.com` hostname for the
 malware / malware+adult tiers would silently give *unfiltered* encrypted resolution — a functional bug that
-defeats the preset. Google and Quad9 each use one hostname for all their IPs; **NextDNS has neither `DohTemplate`
-nor `DotHost`** (both left `null`) because its encrypted-DNS endpoints are per-account subdomains that can't be
-expressed as a fixed value — the plain IPs are "Linked IP" addresses that only apply filtering once the user
-links their current IP in the NextDNS dashboard; the custom preset likewise has no DoH/DoT hostname (both hidden
-in the UI for it).
+defeats the preset. Google and Quad9 each use one hostname for all their IPs. **The NextDNS catalog entry has neither
+`DohTemplate` nor `DotHost`**: without a configuration ID its IPs are "Linked IP" addresses that only apply
+filtering once the user links their current IP in the NextDNS dashboard. With a 6-hex-digit ID
+(`AppSettings.NextDnsId`, typed in the DNS tab or the one-click card), `DnsPresetCatalog.Resolve` builds DoH
+`https://dns.nextdns.io/<id>`, DoT `<id>.dns.nextdns.io` and IPv6 `2a07:a8c0::<id[0..2]>:<id[2..]>` /
+`2a07:a8c1::…`; IPv4 stays shared, so it identifies the profile only over DoH/DoT. The ComboBox selection stays
+the catalog entry; resolve at each use. These formats come from community setup examples, not an official spec.
+Every NextDNS apply without an ID removes any `https://dns.nextdns.io/` DoH registration on the shared IPv4 addresses
+(`RemoveOldNextDnsEncryptionAsync` → `Remove-DnsClientDohServerAddress`, matched by template prefix, read back; no
+match is success). A changed or removed ID also gets a best-effort DoT delete, since DoT state cannot be read.
+A pending restart check after 設定なし targets no server (`AppSettings.DnsHealthPendingWithoutDns`).
+The custom preset has no DoH/DoT hostname (both hidden in the UI for it).
 
 | Preset | IPv4 | IPv6 | DoH template | DoT host |
 |---|---|---|---|---|
@@ -118,11 +128,12 @@ in the UI for it).
 | Cloudflare マルウェア+アダルトブロック | 1.1.1.3 / 1.0.0.3 | 2606:4700:4700::1113 / ::1003 | `https://family.cloudflare-dns.com/dns-query` | `family.cloudflare-dns.com` |
 | Google Public DNS | 8.8.8.8 / 8.8.4.4 | 2001:4860:4860::8888 / ::8844 | `https://dns.google/dns-query` | `dns.google` |
 | Quad9 | 9.9.9.9 / 149.112.112.112 | 2620:fe::fe / ::9 | `https://dns.quad9.net/dns-query` | `dns.quad9.net` |
-| NextDNS (Linked IP) | 45.90.28.0 / 45.90.30.0 | 2a07:a8c0:: / 2a07:a8c1:: | — | — |
+| NextDNS (ID なし) | 45.90.28.0 / 45.90.30.0 | 2a07:a8c0:: / 2a07:a8c1:: | — | — |
+| NextDNS (ID `abcdef`) | 45.90.28.0 / 45.90.30.0 | 2a07:a8c0::ab:cdef / 2a07:a8c1::ab:cdef | `https://dns.nextdns.io/abcdef` | `abcdef.dns.nextdns.io` |
 
 ### DNS over HTTPS (DoH) toggle (`IDohConfigurationService`, Windows)
 
-The DNS tab shows a DoH checkbox for presets that have a `DohTemplate` (all built-ins except カスタム). Enabling
+The DNS tab shows a DoH checkbox for presets that have a `DohTemplate` (all built-ins except カスタム, and NextDNS only with an ID). Enabling
 reads all DoH registrations once, rejects duplicate/malformed target records, adds missing target entries with
 `Add-DnsClientDohServerAddress`, and repairs mismatched template/AutoUpgrade using `Set-DnsClientDohServerAddress`.
 Already matching entries need no setter. Existing `AllowFallbackToUdp=false` remains false; new entries retain
@@ -216,8 +227,12 @@ As the very last step, after results are reported and saved, optional Windows `I
 `taskkill /f /im dwm.exe` so Winlogon restarts DWM (the screen briefly blacks out). Its result is raised
 separately and appended to the status text; it is excluded from the all-succeeded decision, and an earlier
 abort skips it. macOS omits the service.
-The remaining sequence switches the selected preset to
-Cloudflare standard, enables DoH if the preset supports it, flushes the DNS cache, and — when
+The remaining sequence applies the DNS the user picked beforehand in the card's combo box
+(`DnsSettingsViewModel.SelectedOneClickPreset`, persisted as `AppSettings.OneClickDnsPresetId`; options are
+`DnsPresetCatalog.OneClickOptions`: 設定なし plus the built-in presets except カスタム; default Cloudflare standard).
+A real preset becomes the DNS tab's selected preset and enables DoH if it has a `DohTemplate`. 設定なし
+(`DnsPresetCatalog.None`) runs `ResetToAutomaticAsync` (DHCP) instead, skips DoH, and leaves the DNS tab's preset
+and `LastSelectedPresetId` untouched. It then flushes the DNS cache, and — when
 `INetworkMaintenanceService` is available (Windows; injected as `INetworkMaintenanceService? = null` the same
 way the other Windows-only services are, so macOS silently skips this step) — also runs only maintenance commands
 whose `MaintenanceCommandDefinition.IncludeInOneClickOptimization` flag is true, omitting repairs already run
@@ -415,14 +430,15 @@ correctness boundary.
 ### Network diagnostics (`INetworkDiagnosticsService`, cross-platform)
 
 Same locale trap as the TCP-state badges, different tool: `ping.exe`/`tracert.exe` text output is localized, so
-neither Windows parser touches it directly. `WindowsPingCommandBuilder` uses a sequential `.NET Ping` loop
-with a one-second timeout and approximately one-second start spacing. Every attempt emits numeric `STATUS`/`RTT`,
-including failed probes, so missing replies cannot be bridged when calculating jitter. Counts are bounded to 1–100.
-`WindowsTraceRouteCommandBuilder` gets
+neither Windows parser touches it directly. `WindowsNetworkDiagnosticsService` sends ICMP in-process with a
+sequential `System.Net.NetworkInformation.Ping.SendPingAsync` loop (no PowerShell process), a one-second timeout
+and approximately one-second start spacing; the sender and delay are injectable for tests. Every attempt records
+numeric `STATUS`/`RTT` lines (an exception is `STATUS=-1`), including failed probes, so missing replies cannot be
+bridged when calculating jitter. Counts are bounded to 1–100 and hosts containing `"` are rejected. Each run
+writes a one-line summary to the file log. `WindowsTraceRouteCommandBuilder` gets
 the hop path from `Test-NetConnection -TraceRoute`'s `.TraceRoute` property (a plain ordered IP-address array,
-not text) and then, since that cmdlet doesn't also report per-hop RTT, issues one follow-up
-`WindowsPingCommandBuilder` ping per discovered hop to time it (a Service-layer responsibility, not the pure
-builder's). macOS's `MacPingResultParser`/`MacTraceRouteParser` parse `ping`/`traceroute` output directly instead
+not text) and then, since that cmdlet doesn't also report per-hop RTT, the service issues one follow-up
+ping per discovered hop to time it (a Service-layer responsibility, not the pure builder's). macOS's `MacPingResultParser`/`MacTraceRouteParser` parse `ping`/`traceroute` output directly instead
 — BSD ping/traceroute's own text (`X packets transmitted, Y packets received`, `round-trip min/avg/max/stddev`)
 is a fixed English format regardless of macOS's system language, so the locale trap doesn't apply there.
 `INetworkDiagnosticsService` is one abstraction shared by two call sites: the DNS tab's 疎通テスト button (pings
@@ -602,7 +618,9 @@ measured results are in [DESIGN.md](../DESIGN.md#上り速度の制限); this se
   the Light/Dark palette (`Color.*` / `Brush.*`, Apple-blue accent, translucent glass `Brush.Container`), and
   `App.axaml` holds the shared styles — a **left-sidebar `TabControl.sidebar` ControlTemplate** (floating rounded
   glass panel), the `HeaderedContentControl` glass-card template used for every settings section, and unified
-  corner radii. The window uses `TransparencyLevelHint="AcrylicBlur"` + `ExperimentalAcrylicBorder`. When adding UI,
+  corner radii. The window uses `TransparencyLevelHint="AcrylicBlur"` + `ExperimentalAcrylicBorder` under a
+  `Brush.Window` scrim (`Opacity="0.5"`) for text contrast; `Services/AcrylicFallbackHelper` shows an opaque
+  background when acrylic is ineffective (transparency off, remote desktop, unsupported). When adding UI,
   reuse `HeaderedContentControl` for cards and the `h1`/`caption` TextBlock classes rather than inventing styles.
 - Main view: `MainWindow` (880×620, min 760×500) is a sidebar `TabControl` — 自動最適化 (initially selected) / DNS 設定 /
   ネットワーク診断 / BBR2・TCP 調整 / メンテナンス (the TCP and maintenance tabs use

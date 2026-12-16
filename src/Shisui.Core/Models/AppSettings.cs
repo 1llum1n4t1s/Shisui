@@ -11,8 +11,17 @@ public sealed class AppSettings
     /// <summary>前回選択した DNS プロバイダプリセットの Id (次回起動時に復元する)。</summary>
     public string? LastSelectedPresetId { get; set; }
 
+    /// <summary>「おまかせ高速化設定」で前回選んだ DNS プリセットの Id (未保存・不明なら Cloudflare 標準)。</summary>
+    public string? OneClickDnsPresetId { get; set; }
+
+    /// <summary>前回適用した NextDNS の設定 ID (未指定は Linked IP)。</summary>
+    public string? NextDnsId { get; set; }
+
     /// <summary>前回完了できなかった DNS の動作確認を、次回起動時に再確認する。</summary>
     public bool DnsHealthVerificationPending { get; set; }
+
+    /// <summary>確認待ちが「設定なし」(自動取得) の適用に対するもので、特定の DNS を対象にしない。</summary>
+    public bool DnsHealthPendingWithoutDns { get; set; }
 
     /// <summary>新版の再起動待ち。指紋取得不能を旧版の pending と区別する。</summary>
     public bool DnsHealthVerificationRequiresRestart { get; set; }

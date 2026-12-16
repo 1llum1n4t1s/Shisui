@@ -23,6 +23,15 @@ public sealed class WindowsDohConfigurationService(ICommandExecutor executor) : 
         return await WindowsCommandSequence.RunAsync(executor, WindowsDohCommandBuilder.FileName, WindowsDohCommandBuilder.BuildDisable(servers), ct);
     }
 
+    public async Task<CommandExecutionResult> RemoveTemplatesAsync(DnsServerSet servers, string templatePrefix, CancellationToken ct = default)
+    {
+        var result = await executor.RunAsync(WindowsDohCommandBuilder.EnableFileName,
+            WindowsDohCommandBuilder.BuildRemoveTemplatesArguments(servers, templatePrefix), ct);
+        if (result.Success && (result.ExitCode != 0 || result.RequiresOperationAbort || result.StandardOutput.Trim() != "DOHREMOVE=VERIFIED"))
+            result = result with { Success = false, StandardError = result.StandardError + Environment.NewLine + "DoH 登録の削除を確認できませんでした。" };
+        return result;
+    }
+
     public async Task<DohStatus> GetStatusAsync(DnsServerSet servers, string expectedTemplate, CancellationToken ct = default)
     {
         var addresses = WindowsDohCommandBuilder.CollectAddresses(servers);
