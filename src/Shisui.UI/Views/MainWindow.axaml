@@ -22,6 +22,11 @@
             TintColor="{DynamicResource Color.Window}" />
       </ExperimentalAcrylicBorder.Material>
     </ExperimentalAcrylicBorder>
+    <!--  白いデスクトップが透けても文字とのコントラストを保つテーマ色のスクリム (Lhamiel と同じ)  -->
+    <Border
+        Background="{DynamicResource Brush.Window}"
+        IsHitTestVisible="False"
+        Opacity="0.5" />
 
     <!--  実行ログ行は GridSplitter でドラッグ調節可能 (初期 90px)。タブ側 (Row 0) は MinHeight で潰れ防止。  -->
     <Grid Margin="16,36,16,16" IsEnabled="{Binding !IsProcessing}">
