@@ -12,7 +12,7 @@ public sealed class CommandLoggingTests
     [DataRow(1)]
     public async Task RunAsync_RecordsBothStreamsRegardlessOfExitCode(int exitCode)
     {
-        var executor = new RecordingExecutor();
+        var executor = new RecordingProcessCommandExecutor();
         var result = OperatingSystem.IsWindows()
             ? await executor.RunAsync("powershell", $"-NoProfile -NonInteractive -Command \"[Console]::Out.WriteLine('stdout-detail'); [Console]::Error.WriteLine('stderr-detail'); exit {exitCode}\"")
             : await executor.RunAsync("/bin/sh", $"-c \"echo stdout-detail; echo stderr-detail >&2; exit {exitCode}\"");
@@ -35,7 +35,7 @@ public sealed class CommandLoggingTests
     [TestMethod]
     public async Task RunAsync_FailureWithOnlyStdout_PreservesReasonInDiagnosticLog()
     {
-        var executor = new RecordingExecutor();
+        var executor = new RecordingProcessCommandExecutor();
         var result = OperatingSystem.IsWindows()
             ? await executor.RunAsync("powershell", "-NoProfile -NonInteractive -Command \"[Console]::Out.WriteLine('unsupported setting'); exit 1\"")
             : await executor.RunAsync("/bin/sh", "-c \"echo 'unsupported setting'; exit 1\"");
@@ -48,7 +48,7 @@ public sealed class CommandLoggingTests
     [TestMethod]
     public async Task RunAsync_StartFailure_RecordsExceptionAndFailedResult()
     {
-        var executor = new RecordingExecutor();
+        var executor = new RecordingProcessCommandExecutor();
         var result = await executor.RunAsync(Path.Combine(Path.GetTempPath(), $"missing-{Guid.NewGuid():N}.exe"), "");
 
         Assert.IsFalse(result.Success);
@@ -64,11 +64,5 @@ public sealed class CommandLoggingTests
         var text = CommandExecutionTrace.FormatResult(result);
         StringAssert.Contains(text, "Effective=Disabled");
         StringAssert.Contains(text, "Expected=Normal");
-    }
-
-    private sealed class RecordingExecutor : ProcessCommandExecutor
-    {
-        public List<(string Message, bool Error)> Entries { get; } = [];
-        protected override void WriteDiagnostic(string message, bool error) => Entries.Add((message, error));
     }
 }

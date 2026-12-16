@@ -84,7 +84,7 @@ public sealed class ProcessCommandExecutorTests
 
             await Assert.ThrowsExactlyAsync<OperationCanceledException>(async () => await runTask);
             Assert.IsFalse(IsProcessRunning(processId), "キャンセル後も外部プロセスが残っています。");
-            Assert.IsTrue(executor.Messages.Any(message => message.Contains("status=Canceled")));
+            Assert.IsTrue(executor.Entries.Any(entry => entry.Message.Contains("status=Canceled")));
         }
         finally
         {
@@ -119,7 +119,7 @@ public sealed class ProcessCommandExecutorTests
             var result = await executor.RunAsync(fileName, arguments);
 
             Assert.IsFalse(result.Success);
-            Assert.IsTrue(executor.Messages.Any(message => message.Contains("System.IO.IOException: simulated output failure")));
+            Assert.IsTrue(executor.Entries.Any(entry => entry.Message.Contains("System.IO.IOException: simulated output failure")));
             processId = int.Parse(await File.ReadAllTextAsync(markerPath), System.Globalization.CultureInfo.InvariantCulture);
             Assert.IsFalse(IsProcessRunning(processId), "出力取得の失敗後も外部プロセスが残っています。");
         }
@@ -210,12 +210,6 @@ public sealed class ProcessCommandExecutorTests
         catch (ArgumentException)
         {
         }
-    }
-
-    private class RecordingProcessCommandExecutor : ProcessCommandExecutor
-    {
-        public List<string> Messages { get; } = [];
-        protected override void WriteDiagnostic(string message, bool error) => Messages.Add(message);
     }
 
     private sealed class ThrowingOutputProcessCommandExecutor(string markerPath) : RecordingProcessCommandExecutor

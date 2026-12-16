@@ -8,15 +8,6 @@ namespace Shisui.Tests;
 public class WindowsMtuStateCommandBuilderTests
 {
     [TestMethod]
-    public void BuildArguments_ContainsAdapterName()
-    {
-        var script = DecodeScript(WindowsMtuStateCommandBuilder.BuildArguments("Wi-Fi 2"));
-
-        StringAssert.Contains(script, "[string]::Equals([string]$_.Name,'Wi-Fi 2',[StringComparison]::OrdinalIgnoreCase)");
-        StringAssert.Contains(script, "Get-NetIPInterface -InterfaceIndex ([uint32]$a[0].ifIndex)");
-    }
-
-    [TestMethod]
     public void BuildArguments_EscapesSingleQuoteInAdapterName()
     {
         var script = DecodeScript(WindowsMtuStateCommandBuilder.BuildArguments("evil'; Remove-Item C:\\"));
@@ -42,7 +33,7 @@ public class WindowsMtuStateCommandBuilderTests
         var script = DecodeScript(WindowsMtuStateCommandBuilder.BuildArguments("Wi-*"));
 
         StringAssert.Contains(script, "[string]::Equals([string]$_.Name,'Wi-*',[StringComparison]::OrdinalIgnoreCase)");
-        StringAssert.Contains(script, "-InterfaceIndex ([uint32]$a[0].ifIndex)");
+        StringAssert.Contains(script, "Get-NetIPInterface -InterfaceIndex ([uint32]$a[0].ifIndex)");
         Assert.IsFalse(script.Contains("-InterfaceAlias 'Wi-*'", StringComparison.Ordinal));
     }
 }

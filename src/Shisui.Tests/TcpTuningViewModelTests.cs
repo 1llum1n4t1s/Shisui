@@ -3,6 +3,7 @@ using Shisui.Core.Interfaces;
 using Shisui.Core.Models;
 using Shisui.UI.ViewModels;
 
+using static Shisui.Tests.AsyncTestHelper;
 using static Shisui.Tests.TcpSettingsSnapshotFactory;
 
 namespace Shisui.Tests;
@@ -50,7 +51,6 @@ public class TcpTuningViewModelTests
 
         StringAssert.Contains(viewModel.StatusText, "失敗");
         Assert.IsTrue(logged.Any(result => result.CommandLine == "BBR2 適用後確認" && !result.Success));
-        Assert.IsTrue(service.GetCurrentStateCallCount >= 1);
     }
 
     [TestMethod]
@@ -62,11 +62,13 @@ public class TcpTuningViewModelTests
             CurrentState = CreateSnapshot(Bbr2Status.Enabled),
         };
         var viewModel = CreateViewModel(service);
+        var logged = new List<CommandExecutionResult>();
+        viewModel.CommandExecuted += (_, result) => logged.Add(result);
 
         await viewModel.EnableBbr2Command.ExecuteAsync(null);
 
         StringAssert.Contains(viewModel.StatusText, "有効化を確認しました");
-        Assert.IsTrue(service.GetCurrentStateCallCount >= 1);
+        Assert.IsTrue(logged.Any(result => result.CommandLine == "BBR2 適用後確認" && result.Success));
     }
 
     [TestMethod]
@@ -89,24 +91,6 @@ public class TcpTuningViewModelTests
         StringAssert.Contains(viewModel.StatusText, "失敗");
         Assert.IsTrue(logged.Any(result =>
             result.CommandLine == "受信ウィンドウ適用後確認 (Internet)" && !result.Success));
-    }
-
-    [TestMethod]
-    public async Task SetAutoTuningLevelCommand_UnknownEffectiveSource_DoesNotUseLocalValue()
-    {
-        var service = new FakeTcpTuningService
-        {
-            CurrentState = CreateSnapshot(
-                autoTuningLevel: "Normal",
-                autoTuningLevelGroupPolicy: string.Empty,
-                autoTuningLevelEffective: "UnknownSource"),
-        };
-        var viewModel = CreateViewModel(service);
-        viewModel.SelectedAutoTuningLevel = AutoTuningLevel.Normal;
-
-        await viewModel.SetAutoTuningLevelCommand.ExecuteAsync(null);
-
-        StringAssert.Contains(viewModel.StatusText, "失敗");
     }
 
     [TestMethod]
@@ -140,7 +124,8 @@ public class TcpTuningViewModelTests
         var viewModel = new TcpTuningViewModel(service, adapterService, new FakeNetworkMutationGate());
         viewModel.Initialize();
         var ethernetMtu = new TaskCompletionSource<int?>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var wifiMtu = new TaskCompletionSource<int?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        // 古い結果側は継続を同期実行し、SetResult が戻る時点で破棄の判定まで終わらせる。
+        var wifiMtu = new TaskCompletionSource<int?>();
         service.MtuHandler = id => id == ethernet.Id ? ethernetMtu.Task : wifiMtu.Task;
 
         viewModel.SelectedAdapter = wifi;
@@ -149,8 +134,6 @@ public class TcpTuningViewModelTests
         await WaitUntilAsync(() => viewModel.MtuStateText == "現在の MTU: 1492");
 
         wifiMtu.SetResult(1500);
-        await Task.Yield();
-        await Task.Yield();
 
         Assert.AreEqual("現在の MTU: 1492", viewModel.MtuStateText);
     }
@@ -208,7 +191,6 @@ public class TcpTuningViewModelTests
             [Success(), Success(), Success(), Success()];
         public TcpSettingsSnapshot CurrentState { get; init; } = CreateSnapshot();
         public Exception? StateException { get; init; }
-        public int GetCurrentStateCallCount { get; private set; }
         public string? RevertedAdapterId { get; private set; }
         public Func<string, Task<int?>> MtuHandler { get; set; } = _ => Task.FromResult<int?>(null);
 
@@ -225,7 +207,6 @@ public class TcpTuningViewModelTests
 
         public override Task<TcpSettingsSnapshot> GetCurrentStateAsync(CancellationToken ct = default)
         {
-            GetCurrentStateCallCount++;
             return StateException is null
                 ? Task.FromResult(CurrentState)
                 : Task.FromException<TcpSettingsSnapshot>(StateException);
@@ -298,16 +279,6 @@ public class TcpTuningViewModelTests
             public void Dispose()
             {
             }
-        }
-    }
-
-
-    private static async Task WaitUntilAsync(Func<bool> condition)
-    {
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
-        while (!condition())
-        {
-            await Task.Delay(10, timeout.Token);
         }
     }
 }

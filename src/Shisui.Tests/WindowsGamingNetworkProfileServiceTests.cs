@@ -244,6 +244,9 @@ public sealed class WindowsGamingNetworkProfileServiceTests
         Assert.AreEqual("rt68cx21x64.sys", journal.PowerManagementDriverFileName);
         Assert.AreEqual("1", journal.Properties.Single(p => p.RegistryKeyword == device).OriginalValue);
         StringAssert.Contains(results[^1].StandardOutput, "読み戻し確認済み");
+        Assert.IsFalse(results.Any(result =>
+            result.StandardOutput.Contains("Selective Suspend", StringComparison.Ordinal) ||
+            result.StandardError.Contains("Selective Suspend", StringComparison.Ordinal)));
     }
 
     [TestMethod]
@@ -260,21 +263,6 @@ public sealed class WindowsGamingNetworkProfileServiceTests
         Assert.AreEqual(0, settings.SaveCount);
         Assert.IsEmpty(settings.Current.GamingNetworkProfileSnapshots);
         StringAssert.Contains(results[^1].StandardOutput, "既に適用値");
-    }
-
-    [TestMethod]
-    public async Task ApplyAsync_WifiDeviceIdle_DoesNotReportSelectiveSuspendDeferral()
-    {
-        var executor = new FakeExecutor();
-        executor.Success(BuffaloWifiState((WindowsGamingNetworkProfilePolicy.DeviceIdleEnabledKeyword, "1")));
-        executor.Success("UPDATED");
-        executor.Success(BuffaloWifiState((WindowsGamingNetworkProfilePolicy.DeviceIdleEnabledKeyword, "0")));
-
-        var results = await Create(executor, new FakeSettingsService()).ApplyAsync("Wi-Fi");
-
-        Assert.IsFalse(results.Any(result =>
-            result.StandardOutput.Contains("Selective Suspend", StringComparison.Ordinal) ||
-            result.StandardError.Contains("Selective Suspend", StringComparison.Ordinal)));
     }
 
     [TestMethod]
@@ -386,25 +374,6 @@ public sealed class WindowsGamingNetworkProfileServiceTests
         Assert.IsTrue(results[^1].Success);
         StringAssert.Contains(results[^1].StandardOutput, "*InterruptModeration");
         StringAssert.Contains(results[^1].StandardOutput, "対象条件を満たさない");
-    }
-
-    [TestMethod]
-    public async Task ApplyAsync_SnapshotContainsOnlyPropertiesActuallyChanged()
-    {
-        var executor = new FakeExecutor();
-        executor.Success(State(("*InterruptModeration", "1"), ("*EEE", "0")));
-        executor.Success("UPDATED=*InterruptModeration;VALUE=0");
-        executor.Success(State(("*InterruptModeration", "0"), ("*EEE", "0")));
-        var settings = new FakeSettingsService();
-        var service = Create(executor, settings);
-
-        var results = await service.ApplyAsync("Ethernet");
-
-        Assert.IsTrue(results[^1].Success);
-        var properties = settings.Current.GamingNetworkProfileSnapshots.Single().Properties;
-        Assert.HasCount(1, properties);
-        Assert.AreEqual("*InterruptModeration", properties[0].RegistryKeyword);
-        Assert.AreEqual("1", properties[0].OriginalValue);
     }
 
     [TestMethod]

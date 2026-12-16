@@ -40,12 +40,6 @@ public class UplinkLimitMathTests
     }
 
     [TestMethod]
-    public void NextSearchIndex_StopsAtThreeTrials()
-    {
-        Assert.IsNull(UplinkLimitMath.NextSearchIndex([(2, false), (4, true), (3, true)]));
-    }
-
-    [TestMethod]
     public void NextSearchIndex_AnyOutcomeSequence_FinishesWithinThreeTrials()
     {
         for (var mask = 0; mask < 8; mask++)

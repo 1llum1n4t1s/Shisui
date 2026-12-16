@@ -10,6 +10,7 @@ Microsoft Fluent UI System Icons の公式カラー版（MIT License）を使用
 | DNS 設定 | Globe |
 | ネットワーク診断 | Data Line |
 | BBR2 / TCP 調整 | Gauge |
+| 上り速度の制限 | Data Line |
 | メンテナンス | Toolbox |
 | バージョン | Question Circle |
 

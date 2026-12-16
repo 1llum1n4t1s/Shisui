@@ -7,11 +7,26 @@ namespace Shisui.Tests;
 [TestClass]
 public sealed class LegacyLogMigrationTests
 {
+    private readonly string root = Path.Combine(Path.GetTempPath(), "shisui-log-migration-" + Guid.NewGuid().ToString("N"));
+
+    [TestCleanup]
+    public void DeleteTestDirectory()
+    {
+        // ジャンクションはリンクだけを先に消し、リンク先をたどらせない。
+        var link = Path.Combine(root, "linked");
+        if (Directory.Exists(link)) Directory.Delete(link);
+        if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+    }
+
     [TestMethod]
     public void InstallerCleanupAndLogMigration_PreserveLogsFromBothOldLocations()
     {
-        if (!OperatingSystem.IsWindows()) return;
-        var root = Path.Combine(Path.GetTempPath(), "shisui-log-migration-" + Guid.NewGuid().ToString("N"));
+        if (!OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Windows 専用の移行処理です。");
+            return;
+        }
+
         var localRoot = Path.Combine(root, "local", "Shisui");
         var destination = Path.Combine(localRoot, "logs");
         var roaming = Path.Combine(root, "roaming", "Shisui", "logs");
@@ -48,7 +63,6 @@ public sealed class LegacyLogMigrationTests
     [TestMethod]
     public void Migrate_EmptyParentCleanupPreservesOtherFiles()
     {
-        var root = Path.Combine(Path.GetTempPath(), "shisui-log-migration-" + Guid.NewGuid().ToString("N"));
         var source = Path.Combine(root, "Kagayoi", "Shisui", "logs");
         var destination = Path.Combine(root, "destination");
         var parent = Path.GetDirectoryName(source)!;
@@ -66,7 +80,6 @@ public sealed class LegacyLogMigrationTests
     [TestMethod]
     public void Migrate_PreservesCollisionsAndLockedFilesThenRetries()
     {
-        var root = Path.Combine(Path.GetTempPath(), "shisui-log-migration-" + Guid.NewGuid().ToString("N"));
         var source = Path.Combine(root, "old", "logs");
         var destination = Path.Combine(root, "new", "logs");
         var mutexName = "Shisui.Test." + Guid.NewGuid().ToString("N");
@@ -94,7 +107,6 @@ public sealed class LegacyLogMigrationTests
     [TestMethod]
     public void Migrate_ConcurrentAttemptsKeepEveryLogAndRemoveEmptySource()
     {
-        var root = Path.Combine(Path.GetTempPath(), "shisui-log-migration-" + Guid.NewGuid().ToString("N"));
         var source = Path.Combine(root, "old", "logs");
         var destination = Path.Combine(root, "new", "logs");
         var mutexName = "Shisui.Test." + Guid.NewGuid().ToString("N");
@@ -111,7 +123,6 @@ public sealed class LegacyLogMigrationTests
     [TestMethod]
     public void Migrate_DoesNotFollowLinkedSourceOrDestination()
     {
-        var root = Path.Combine(Path.GetTempPath(), "shisui-log-migration-" + Guid.NewGuid().ToString("N"));
         var source = Path.Combine(root, "old", "logs");
         var destination = Path.Combine(root, "new", "logs");
         var external = Path.Combine(root, "external");

@@ -29,19 +29,11 @@ public sealed class WindowsLegacyNetworkDiagnosticsService(
             WindowsLegacyNetworkDiagnosticsCommandBuilder.ProblemDevicesArguments,
             ct);
 
-        await Task.WhenAll(adapterTask, winsockTask, problemDevicesTask);
+        var ghostTask = GetGhostAdaptersSafelyAsync(ct);
 
-        IReadOnlyList<GhostAdapterInfo> ghostAdapters = [];
-        string? ghostError = null;
-        try
-        {
-            ghostAdapters = await ghostAdapterService.GetGhostAdaptersAsync(ct);
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            ghostError = ex.Message;
-        }
+        await Task.WhenAll(adapterTask, winsockTask, problemDevicesTask, ghostTask);
 
+        var (ghostAdapters, ghostError) = await ghostTask;
         var adapterResult = await adapterTask;
         var winsockResult = await winsockTask;
         var problemDevicesResult = await problemDevicesTask;
@@ -81,6 +73,20 @@ public sealed class WindowsLegacyNetworkDiagnosticsService(
             problemDeviceCount,
             ghostAdapters.Count,
             findings);
+    }
+
+    /// <summary>取得の失敗は所見にして他の診断を続ける。キャンセルは呼び出し元へ伝える。</summary>
+    private async Task<(IReadOnlyList<GhostAdapterInfo> Adapters, string? Error)> GetGhostAdaptersSafelyAsync(
+        CancellationToken ct)
+    {
+        try
+        {
+            return (await ghostAdapterService.GetGhostAdaptersAsync(ct), null);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return ([], ex.Message);
+        }
     }
 
     public Task<CommandExecutionResult> ResetAdapterAdvancedPropertiesAsync(

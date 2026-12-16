@@ -18,7 +18,6 @@ public class NetworkMutationGateTests
 
         firstLease.Dispose();
         using var secondLease = await secondEntry;
-        Assert.IsTrue(secondEntry.IsCompletedSuccessfully);
     }
 
     [TestMethod]

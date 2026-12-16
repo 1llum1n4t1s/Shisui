@@ -370,15 +370,6 @@ public class UplinkLimitViewModelTests
         Assert.IsFalse(env.ViewModel.HasPreviousLimit);
     }
 
-    [TestMethod]
-    public async Task Measurement_RecommendedWithoutAppliedLimit_HasNoPreviousLimit()
-    {
-        var env = await MeasuredEnvAsync();
-
-        Assert.IsFalse(env.ViewModel.HasPreviousLimit);
-        Assert.IsFalse(env.ViewModel.RestorePreviousLimitCommand.CanExecute(null));
-    }
-
     // ───────────── アプリ終了 ─────────────
 
     [TestMethod]
@@ -451,6 +442,8 @@ public class UplinkLimitViewModelTests
         Assert.IsTrue(env.ViewModel.HasProposal);
         Assert.HasCount(3, env.ViewModel.ResultRows);
         Assert.IsFalse(env.Limit.Calls.Any(call => call.StartsWith("ApplyLimit")));
+        Assert.IsFalse(env.ViewModel.HasPreviousLimit);
+        Assert.IsFalse(env.ViewModel.RestorePreviousLimitCommand.CanExecute(null));
     }
 
     // ───────────── 適用・解除 ─────────────

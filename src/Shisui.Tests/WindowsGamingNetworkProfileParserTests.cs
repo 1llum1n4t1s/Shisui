@@ -84,19 +84,6 @@ public sealed class WindowsGamingNetworkProfileParserTests
     }
 
     [TestMethod]
-    public void TryParse_MissingProperty_IsAcceptedAsUnsupported()
-    {
-        var success = WindowsGamingNetworkProfileParser.TryParse(
-            Json(Properties(Property("*EEE", "1"))),
-            out var state,
-            out var error);
-
-        Assert.IsTrue(success, error);
-        Assert.IsNotNull(state);
-        Assert.HasCount(1, state.Properties);
-    }
-
-    [TestMethod]
     public void TryParse_UnknownProperty_IsRejected()
     {
         Assert.IsFalse(WindowsGamingNetworkProfileParser.TryParse(

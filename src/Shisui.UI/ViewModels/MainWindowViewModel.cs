@@ -144,8 +144,7 @@ public partial class MainWindowViewModel : ObservableObject
 
     private void OnCommandExecuted(object? sender, CommandExecutionResult result)
     {
-        var detail = result.Success ? result.StandardOutput : result.StandardError;
-        LogEntries.Insert(0, new CommandLogEntry(DateTime.Now, result.CommandLine, result.Success, detail));
+        LogEntries.Insert(0, new CommandLogEntry(DateTime.Now, result.CommandLine, result.Success));
 
         // 実行時点の記録は executor 側。ここでは適用後確認を含む画面への通知結果を記録する。
         LoggerBootstrap.LogCommandResult(result);

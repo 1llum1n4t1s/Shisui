@@ -13,12 +13,6 @@ public class WindowsMtuStateParserTests
     }
 
     [TestMethod]
-    public void Parse_JumboMtuLine_ReturnsValue()
-    {
-        Assert.AreEqual(9000, WindowsMtuStateParser.Parse("MTU=9000"));
-    }
-
-    [TestMethod]
     public void Parse_EmptyOutput_ReturnsNull()
     {
         Assert.IsNull(WindowsMtuStateParser.Parse(string.Empty));

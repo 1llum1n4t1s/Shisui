@@ -39,9 +39,7 @@
             <ComboBox Grid.Column="0" AutomationProperties.Name="TCP ACK 頻度の対象アダプタ" ItemsSource="{Binding Adapters}" SelectedItem="{Binding SelectedAdapter}"
                       IsEnabled="{Binding !IsMtuBusy}" HorizontalAlignment="Stretch">
               <ComboBox.ItemTemplate>
-                <DataTemplate>
-                  <TextBlock Text="{Binding DisplayName}" />
-                </DataTemplate>
+                <StaticResource ResourceKey="NetworkAdapterItemTemplate" />
               </ComboBox.ItemTemplate>
             </ComboBox>
             <Button Grid.Column="1" Content="一覧を更新" Command="{Binding LoadAdaptersCommand}"
@@ -126,9 +124,7 @@
             <ComboBox Grid.Column="0" AutomationProperties.Name="MTU を戻す対象アダプタ" ItemsSource="{Binding Adapters}" SelectedItem="{Binding SelectedAdapter}"
                       IsEnabled="{Binding !IsMtuBusy}" HorizontalAlignment="Stretch">
               <ComboBox.ItemTemplate>
-                <DataTemplate>
-                  <TextBlock Text="{Binding DisplayName}" />
-                </DataTemplate>
+                <StaticResource ResourceKey="NetworkAdapterItemTemplate" />
               </ComboBox.ItemTemplate>
             </ComboBox>
             <Button Grid.Column="1" Content="一覧を更新" Command="{Binding LoadAdaptersCommand}" Margin="8,0,0,0" IsEnabled="{Binding !IsMtuBusy}" />

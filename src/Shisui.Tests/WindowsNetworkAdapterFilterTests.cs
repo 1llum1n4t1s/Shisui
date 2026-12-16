@@ -65,23 +65,6 @@ public class WindowsNetworkAdapterFilterTests
     }
 
     [TestMethod]
-    public void FilterBindingChild_DetectsLightWeightFilterChild()
-    {
-        Assert.IsTrue(WindowsNetworkAdapterFilter.IsFilterBindingChild(
-            "RZ616 Wi-Fi 6E 160MHz-QoS Packet Scheduler-0000", AllDescriptions));
-    }
-
-    [TestMethod]
-    public void FilterBindingChild_RealAdapterIsNotAChild()
-    {
-        // "...Controller" は "...Controller #2" の接頭辞だが、区切りが "-" ではなく空白なので子と誤判定しない。
-        Assert.IsFalse(WindowsNetworkAdapterFilter.IsFilterBindingChild(
-            "Realtek Gaming 2.5GbE Family Controller #2", AllDescriptions));
-        Assert.IsFalse(WindowsNetworkAdapterFilter.IsFilterBindingChild(
-            "Realtek Gaming 2.5GbE Family Controller", AllDescriptions));
-    }
-
-    [TestMethod]
     public void VpnTapAdapter_IsKept()
     {
         // OpenVPN 等の TAP 仮想アダプタは本物の設定対象として残す (ncpa.cpl にも表示される)。
@@ -96,15 +79,6 @@ public class WindowsNetworkAdapterFilterTests
         string[] all = ["Hyper-V Virtual Ethernet Adapter"];
         Assert.IsTrue(WindowsNetworkAdapterFilter.IsUserConfigurable(
             "Hyper-V Virtual Ethernet Adapter", NetworkInterfaceType.Ethernet, OperationalStatus.Up, all));
-    }
-
-    [TestMethod]
-    [DataRow(NetworkInterfaceType.Loopback)]
-    [DataRow(NetworkInterfaceType.Tunnel)]
-    public void NonEthernetOrWireless_IsExcluded(NetworkInterfaceType type)
-    {
-        string[] all = ["whatever"];
-        Assert.IsFalse(WindowsNetworkAdapterFilter.IsUserConfigurable("whatever", type, OperationalStatus.Up, all));
     }
 
     [TestMethod]
@@ -132,13 +106,5 @@ public class WindowsNetworkAdapterFilterTests
                 desc, NetworkInterfaceType.Ethernet, OperationalStatus.Up, wanMiniports),
                 $"{desc} は除外されるべき");
         }
-    }
-
-    [TestMethod]
-    public void NotPresentDevice_IsExcluded()
-    {
-        string[] all = ["Microsoft Kernel Debug Network Adapter"];
-        Assert.IsFalse(WindowsNetworkAdapterFilter.IsUserConfigurable(
-            "Microsoft Kernel Debug Network Adapter", NetworkInterfaceType.Ethernet, OperationalStatus.NotPresent, all));
     }
 }

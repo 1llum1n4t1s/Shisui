@@ -78,27 +78,9 @@ public static class UplinkLimitMath
         elapsedMilliseconds <= 0 ? 0 : bytes * 8.0 * 1000 / elapsedMilliseconds;
 
     /// <summary>
-    /// 立ち上がり (<paramref name="warmupMilliseconds"/>) を捨てた後の区間ごとの NIC 送信 bps。
-    /// 区間の開始が立ち上がり内のものを捨てる。
+    /// 立ち上がり (<paramref name="warmupMilliseconds"/>) を捨てた NIC 送信の平均 bps (総バイト ÷ 総時間)。
+    /// 区間の開始が立ち上がり内のものを捨てる。区間が残らなければ 0。
     /// </summary>
-    public static IReadOnlyList<double> NicSendRatesAfterWarmup(IReadOnlyList<UplinkProbeInterval> intervals, long warmupMilliseconds)
-    {
-        var rates = new List<double>();
-        long start = 0;
-        foreach (var interval in intervals)
-        {
-            if (start >= warmupMilliseconds)
-            {
-                rates.Add(IntervalBitsPerSecond(interval.NicSentBytes, interval.ElapsedMilliseconds));
-            }
-
-            start += interval.ElapsedMilliseconds;
-        }
-
-        return rates;
-    }
-
-    /// <summary>立ち上がりを捨てた NIC 送信の平均 bps (総バイト ÷ 総時間)。区間が残らなければ 0。</summary>
     public static double NicSendMeanAfterWarmup(IReadOnlyList<UplinkProbeInterval> intervals, long warmupMilliseconds)
     {
         long start = 0;

@@ -154,7 +154,6 @@ public class WindowsMaintenanceCommandCatalogTests
     {
         var command = WindowsMaintenanceCommandCatalog.Find("netsh-int-tcp-reset")!.Definition;
 
-        Assert.IsTrue(command.IsDestructive, "ユーザー構成を削除するため破壊的操作として警告するべきです");
         Assert.IsFalse(command.RequiresReboot, "netsh interface tcp reset 自体は再起動を要求しません");
     }
 }

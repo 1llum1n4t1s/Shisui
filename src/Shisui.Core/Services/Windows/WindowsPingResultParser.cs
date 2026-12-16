@@ -4,7 +4,7 @@ using Shisui.Core.Models;
 namespace Shisui.Core.Services.Windows;
 
 /// <summary>
-/// <see cref="WindowsPingCommandBuilder"/> が出力する STATUS=/RTT= 行をパースする純粋関数
+/// <see cref="WindowsNetworkDiagnosticsService"/> が作る STATUS=/RTT= 行をパースする純粋関数
 /// (プロセス起動・OS 呼び出しを行わない、ユニットテスト対象)。
 /// </summary>
 public static class WindowsPingResultParser

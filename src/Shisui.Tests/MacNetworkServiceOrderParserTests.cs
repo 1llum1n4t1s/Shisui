@@ -31,7 +31,6 @@ public class MacNetworkServiceOrderParserTests
     {
         var map = MacNetworkServiceOrderParser.ParseServiceNameToDevice(SampleOutput);
 
-        Assert.IsTrue(map.ContainsKey("Thunderbolt Bridge"));
         Assert.AreEqual("bridge0", map["Thunderbolt Bridge"]);
     }
 

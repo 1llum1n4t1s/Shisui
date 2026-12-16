@@ -165,14 +165,7 @@ public static partial class WindowsPerMachineMigration
         {
             return 1;
         }
-        catch (Exception ex) when (ex is
-            HttpRequestException or
-            InvalidDataException or
-            IOException or
-            InvalidOperationException or
-            SecurityException or
-            UnauthorizedAccessException or
-            Win32Exception)
+        catch (Exception ex) when (IsReportableFailure(ex))
         {
             ShowError($"PerMachine版への移行に失敗しました。\n\n{ex.Message}");
             return 1;
@@ -478,14 +471,7 @@ public static partial class WindowsPerMachineMigration
             ClearProtectedPendingMigration();
             return 1;
         }
-        catch (Exception ex) when (ex is
-            HttpRequestException or
-            InvalidDataException or
-            IOException or
-            InvalidOperationException or
-            SecurityException or
-            UnauthorizedAccessException or
-            Win32Exception)
+        catch (Exception ex) when (IsReportableFailure(ex))
         {
             ClearProtectedPendingMigration();
             ShowError($"Program Filesへの配置修復に失敗しました。\n\n{ex.Message}");
@@ -497,12 +483,46 @@ public static partial class WindowsPerMachineMigration
         }
     }
 
-    private static async Task<FileStream> DownloadMsiAsync(string destinationPath, CancellationToken ct)
+    private static Task<FileStream> DownloadMsiAsync(string destinationPath, CancellationToken ct) =>
+        DownloadMsiAsync(new HttpClientHandler(), destinationPath, TimeSpan.FromMinutes(5), ct);
+
+    internal static bool IsReportableFailure(Exception ex) => ex is
+        HttpRequestException or
+        InvalidDataException or
+        IOException or
+        InvalidOperationException or
+        SecurityException or
+        UnauthorizedAccessException or
+        Win32Exception or
+        TimeoutException;
+
+    private static TimeoutException CreateDownloadTimeout(Exception inner) =>
+        new("MSIのダウンロードがタイムアウトしました。ネットワーク接続を確認して、もう一度お試しください。", inner);
+
+    /// <summary>
+    /// <paramref name="noDataTimeout"/> はデータが届かない時間の上限で、全体の所要時間は制限しない。
+    /// 超過は <see cref="TimeoutException"/>、呼び出し元のキャンセルは <see cref="OperationCanceledException"/>。
+    /// </summary>
+    internal static async Task<FileStream> DownloadMsiAsync(
+        HttpMessageHandler handler,
+        string destinationPath,
+        TimeSpan noDataTimeout,
+        CancellationToken ct)
     {
-        using var client = new HttpClient { Timeout = TimeSpan.FromMinutes(5) };
+        using var client = new HttpClient(handler) { Timeout = noDataTimeout };
         client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Shisui", "PerMachineMigration"));
         var uri = new Uri($"{AppSettings.DefaultUpdateBaseUrl}/{MsiFileName}");
-        using var response = await client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct);
+        HttpResponseMessage headers;
+        try
+        {
+            headers = await client.GetAsync(uri, HttpCompletionOption.ResponseHeadersRead, ct);
+        }
+        catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+        {
+            throw CreateDownloadTimeout(ex);
+        }
+
+        using var response = headers;
         response.EnsureSuccessStatusCode();
         if (response.Content.Headers.ContentLength is > MaximumMsiSizeBytes)
         {
@@ -517,7 +537,19 @@ public static partial class WindowsPerMachineMigration
             long totalBytes = 0;
             while (true)
             {
-                var read = await source.ReadAsync(buffer, ct);
+                // 受信が止まったときだけ打ち切るため、上限は読み取りごとに取り直す。
+                using var idle = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                idle.CancelAfter(noDataTimeout);
+                int read;
+                try
+                {
+                    read = await source.ReadAsync(buffer, idle.Token);
+                }
+                catch (OperationCanceledException ex) when (!ct.IsCancellationRequested)
+                {
+                    throw CreateDownloadTimeout(ex);
+                }
+
                 if (read == 0)
                 {
                     break;

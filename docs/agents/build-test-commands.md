@@ -33,7 +33,7 @@ Native AOT は `Directory.Build.props` でリポジトリ全体に有効化さ�
 
 ## UI 検証
 
-compiled bindings（`x:DataType`）でビルドし、管理者トークンで Windows アプリを起動して、変更した UI を操作し、stdout / stderr の Avalonia バインディングエラーを確認する。デバッグ時は、実行時の昇格でデバッガーが切り離されないよう、Visual Studio を管理者として起動する。スモークテストで起動するためだけに昇格ブロックを外さない。プロセスが生きているだけでは UI の動作を検証したことにならない。起動順序とマニフェストの根拠は [DESIGN.md](../../DESIGN.md#起動) にある。
+compiled bindings（`x:DataType`）でビルドし、管理者トークンで Windows アプリを起動して、変更した UI を操作し、Avalonia のバインディングエラーを確認する。`Program.cs` の `.LogToTrace()` は `System.Diagnostics.Trace` に出力し、WinExe では stdout / stderr に出ないため、管理者起動したデバッガー（Visual Studio の出力ウィンドウ）で確認する。実行時の昇格でデバッガーが切り離されないよう、Visual Studio を管理者として起動する。スモークテストで起動するためだけに昇格ブロックを外さない。プロセスが生きているだけでは UI の動作を検証したことにならない。起動順序とマニフェストの根拠は [DESIGN.md](../../DESIGN.md#起動) にある。
 
 ## 起動と移行の制約
 

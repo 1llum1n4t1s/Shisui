@@ -591,24 +591,6 @@ public class UplinkMeasurementServiceTests
         Assert.AreEqual(UplinkMeasurementOutcome.RejectedLineUnknown, report.Outcome);
         StringAssert.Contains(report.Message, "復元していません");
         Assert.IsNull(report.RestoredLimitBitsPerSecond);
-        AssertCleanedUp(rig, report, null);
-    }
-
-    [TestMethod]
-    public async Task Measure_LineChangesMidway_Aborts()
-    {
-        var rig = new Rig();
-        rig.Probe.OnCall = index =>
-        {
-            if (index == 1)
-            {
-                rig.Limit.State = rig.Limit.State with { Line = rig.Limit.State.Line with { GatewayMac = "00-00-00-00-00-01" } };
-            }
-        };
-
-        var report = await rig.MeasureAsync();
-
-        Assert.AreEqual(UplinkMeasurementOutcome.RejectedLineUnknown, report.Outcome);
         Assert.AreEqual(2, rig.Probe.Calls);
         AssertCleanedUp(rig, report, null);
     }

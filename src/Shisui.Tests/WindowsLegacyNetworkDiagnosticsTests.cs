@@ -133,6 +133,22 @@ public class WindowsLegacyNetworkDiagnosticsTests
     }
 
     [TestMethod]
+    public async Task DiagnoseAsync_GhostAdapterReadFails_ReportsFindingAndKeepsOtherResults()
+    {
+        var ghosts = new FakeGhostAdapterService { Error = new InvalidOperationException("pnputil failed") };
+        var service = new WindowsLegacyNetworkDiagnosticsService(new FakeExecutor(), ghosts);
+
+        var report = await service.DiagnoseAsync("Ethernet");
+
+        Assert.AreEqual(0, report.GhostAdapterCount);
+        Assert.AreEqual(1, report.ProblemDeviceCount);
+        var finding = report.Findings.Single(f => f.Title == "切断済みデバイスを取得できませんでした");
+        Assert.AreEqual("pnputil failed", finding.Detail);
+        Assert.IsTrue(finding.IsWarning);
+        Assert.AreEqual(finding, report.Findings[^1]);
+    }
+
+    [TestMethod]
     public async Task ResetAdapterAdvancedPropertiesAsync_ReturnsLoggedCommandResult()
     {
         var executor = new FakeExecutor();
@@ -174,10 +190,14 @@ public class WindowsLegacyNetworkDiagnosticsTests
 
     private sealed class FakeGhostAdapterService : IGhostAdapterService
     {
+        public Exception? Error { get; init; }
+
         public Task<IReadOnlyList<GhostAdapterInfo>> GetGhostAdaptersAsync(CancellationToken ct = default) =>
-            Task.FromResult<IReadOnlyList<GhostAdapterInfo>>([
-                new("ROOT\\OLDVPN\\0000", "Old VPN", "Vendor", "oem1.inf", false),
-            ]);
+            Error is not null
+                ? Task.FromException<IReadOnlyList<GhostAdapterInfo>>(Error)
+                : Task.FromResult<IReadOnlyList<GhostAdapterInfo>>([
+                    new("ROOT\\OLDVPN\\0000", "Old VPN", "Vendor", "oem1.inf", false),
+                ]);
 
         public Task<CommandExecutionResult> RemoveGhostAdapterAsync(
             string instanceId, CancellationToken ct = default) => throw new NotSupportedException();
