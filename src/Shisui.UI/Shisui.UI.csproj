@@ -14,16 +14,16 @@
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Avalonia" Version="12.1.6" />
-    <PackageReference Include="Avalonia.Desktop" Version="12.1.6" />
-    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.1.6" />
-    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.1.6" />
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
     <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
-    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.0" />
+    <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />
     <!-- Velopack 本体は Program.cs / UpdateService が直接使うため、VelopackUpdateDialog 経由の
          transitive 参照に頼らず直接参照する。 -->
     <PackageReference Include="Velopack" Version="1.2.161" />
-    <PackageReference Include="VelopackUpdateDialog.Avalonia" Version="1.0.22" />
+    <PackageReference Include="VelopackUpdateDialog.Avalonia" Version="1.0.26" />
   </ItemGroup>
 
   <ItemGroup>
@@ -44,7 +44,7 @@
     <Error Condition="'$(ApplicationManifest)' == '' Or !Exists('$(MSBuildProjectDirectory)\$(ApplicationManifest)')" Text="Windows アプリの ApplicationManifest が未設定か、ファイルが存在しません。" />
   </Target>
 
-  <!-- アイコンを Publish 出力にコピー (vpk pack の icon 引数用) -->
+  <!-- アイコンを Publish 出力にもコピー (vpk pack の icon 引数は release-local.ps1 がソース側の icon\app.ico を指定する) -->
   <Target Name="CopyAppIcon" AfterTargets="Publish">
     <Copy SourceFiles="icon\app.ico" DestinationFolder="$(PublishDir)" SkipUnchangedFiles="true" />
   </Target>
