@@ -14,8 +14,8 @@ win-x64 Native AOT publish、同じ runtime の Velopack PerMachine MSI
 生成、`ProgramFiles64Folder\Shisui` への Directory 表正規化、Authenticode 再署名・検証を行います。
 署名は Sigilune が Certum のクラウド鍵で行い、補正で無効になった MSI の署名は `sigilune sign --replace` で置き換えます。
 この正規化は旧 Velopack の `TARGETDIR\INSTALLFOLDER` 配置問題を防ぎ、移行時の
-`VELOPACK_INSTALLDIR` 指定も同じ配置を補強します。更新と CLI の固定バージョンを揃え、
-MSI レイアウトの変化を署名済み配布経路で検証する理由です。
+`VELOPACK_INSTALLDIR` 指定も同じ配置を補強します。CLI は最新安定版を解決し、
+Velopack ライブラリの版と一致しなければ停止します。MSI レイアウトの変化は署名済み配布経路で検証します。
 
 署名後の最終配布物は `verify-release-artifacts.ps1` が検証します。NUPKG 内の EXE は
 版と source SHA、署名者、AMD64 PE と CLR header 不在を照合し、nuspec の RID・channel・実行ファイル名も確認します。

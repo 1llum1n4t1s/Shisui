@@ -32,7 +32,7 @@ Details: [docs/agents/key-conventions.md](docs/agents/key-conventions.md).
 Design: [DESIGN.md](DESIGN.md#設定と更新). Before changing updates, packaging, signing, or workflows, read [docs/agents/auto-update-release.md](docs/agents/auto-update-release.md); to run a release, read [docs/agents/release-process.md](docs/agents/release-process.md).
 
 - Change versions only through `/vava`; never hand-edit `Directory.Build.props` `<Version>`.
-- Keep `Velopack` and the `$VpkVersion` pin in sync.
+- `release-local.ps1` resolves the latest stable `vpk` from NuGet; it stops unless the `Velopack` package version matches it. Update `Velopack` to the latest stable and re-run.
 - Publish the Sigilune-signed PerMachine MSI, never the PerUser Setup.exe.
 - Keep `Shisui.UI.exe` and its assembly name (`avares://Shisui.UI/...`).
 - The update host is `shisui.kagayoi.com`; the legacy `shisui.nephilim.jp` is gone, so do not reference it.

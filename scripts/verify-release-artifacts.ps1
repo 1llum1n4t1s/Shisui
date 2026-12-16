@@ -105,7 +105,7 @@ try {
     foreach ($row in (Read-MsiRows $database 'SELECT `Property`, `Value` FROM `Property`' 2)) { $properties[$row[0]] = $row[1] }
     $summary = $database.SummaryInformation(0)
     if ($properties['ProductVersion'] -ne "$Version.0" -or $summary.Property(7) -notmatch '^x64(;|$)') { throw 'MSIの版/platformが不一致です。' }
-    # 固定vpkのPerMachine配布物（1.0.29実物）と同じ単一scopeを要求する。
+    # vpkのPerMachine配布物と同じ単一scopeを要求する。
     if ($properties['ALLUSERS'] -ne '1' -or $properties.ContainsKey('MSIINSTALLPERUSER')) { throw 'MSIは単一scopeのPerMachineではありません。' }
     $directories = @{}
     foreach ($row in (Read-MsiRows $database 'SELECT `Directory`, `Directory_Parent`, `DefaultDir` FROM `Directory`' 3)) { $directories[$row[0]] = $row }
