@@ -26,7 +26,7 @@
       <DataTemplate x:Key="NextDnsIdInputTemplate" DataType="vm:DnsSettingsViewModel">
         <StackPanel Spacing="4">
           <TextBlock Text="NextDNS 設定 ID (任意)" Classes="caption" />
-          <TextBox Text="{Binding NextDnsId}" AutomationProperties.Name="NextDNS 設定 ID" MaxLength="6"
+          <TextBox Text="{Binding NextDnsId}" AutomationProperties.Name="NextDNS 設定 ID" MaxLength="32"
                    PlaceholderText="例: a1b2c3 (空欄は Linked IP)" Width="260" HorizontalAlignment="Left" />
           <TextBlock Classes="caption" TextWrapping="Wrap"
                      Text="ID は NextDNS の Setup 画面で確認できます。IPv4 では DoH / DoT が有効なときだけ ID が伝わります。" />
